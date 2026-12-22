@@ -85,10 +85,6 @@ public class WriteRepository<TEntity> : IWriteRepository<TEntity>
             throw new ArgumentNullException(nameof(item));
         }
 
-        //attach item if not exist
-        GetSet().Attach(item);
-
-        //set as "removed"
         GetSet().Remove(item);
     }
 

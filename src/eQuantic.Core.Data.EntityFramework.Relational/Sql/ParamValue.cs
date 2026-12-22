@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace eQuantic.Core.Data.EntityFramework.Relational.Sql;
 
 /// <summary>
@@ -27,17 +29,18 @@ public sealed class ParamValue
     public static ParamValue Create(string name, object value) => new ParamValue(name, value);
     public static ParamValue Create(object value) => new ParamValue(value);
 
+    /// <summary>
+    ///     The same name with the same value is the same parameter. Without a name a parameter is its position, so two
+    ///     of them are two, whatever they hold.
+    /// </summary>
     public override bool Equals(object obj)
     {
-        return obj is ParamValue paramValue && (
-            !string.IsNullOrEmpty(paramValue.Name)
-                ? paramValue.Name == Name
-                : paramValue.Name == Name && paramValue.Value.Equals(Value)
-        );
+        return ReferenceEquals(this, obj)
+               || (obj is ParamValue other && !string.IsNullOrEmpty(Name) && other.Name == Name && Equals(other.Value, Value));
     }
 
     public override int GetHashCode()
     {
-        return (Name, Value).GetHashCode();
+        return string.IsNullOrEmpty(Name) ? RuntimeHelpers.GetHashCode(this) : (Name, Value).GetHashCode();
     }
 }

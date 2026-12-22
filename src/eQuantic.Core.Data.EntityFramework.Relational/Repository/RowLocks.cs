@@ -34,6 +34,7 @@ internal static class RowLocks
     private const string SqlServer = "Microsoft.EntityFrameworkCore.SqlServer";
     private const string PostgreSql = "Npgsql.EntityFrameworkCore.PostgreSQL";
     private const string PomeloMySql = "Pomelo.EntityFrameworkCore.MySql";
+    private const string MicrotingMySql = "Microting.EntityFrameworkCore.MySql";
 
     /// <summary>Shapes the query of a locking read.</summary>
     /// <param name="context">The context the read runs on.</param>
@@ -48,7 +49,7 @@ internal static class RowLocks
         where TEntity : class
     {
         var provider = context.Database.ProviderName;
-        if (provider is not (SqlServer or PostgreSql or PomeloMySql))
+        if (provider is not (SqlServer or PostgreSql or PomeloMySql or MicrotingMySql))
         {
             throw new NotSupportedException(
                 $"A read with ForUpdate locks rows on SQL Server, PostgreSQL, MySQL and MariaDB, and {provider} is none " +
@@ -214,7 +215,7 @@ internal static class RowLocks
         }
 
         var alias = head.Groups["alias"].Value;
-        var isMySql = context.Database.ProviderName == PomeloMySql;
+        var isMySql = context.Database.ProviderName is PomeloMySql or MicrotingMySql;
         var body = text[head.Groups["source"].Index..];
 
         var statement = new StringBuilder(head.Groups["comments"].Value)

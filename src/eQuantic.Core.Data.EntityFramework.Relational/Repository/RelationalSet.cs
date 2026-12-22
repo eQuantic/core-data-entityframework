@@ -9,6 +9,7 @@ using eQuantic.Core.Data.EntityFramework.Repository;
 using eQuantic.Core.Data.Repository;
 using eQuantic.Core.Data.Repository.Options;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 #if NET6_0 || NETSTANDARD2_1
 using Z.EntityFramework.Plus;
 #endif
@@ -70,55 +71,24 @@ public class RelationalSet<TEntity> : SetBase<TEntity> where TEntity : class, IE
         await DbContext.Entry(item).Collection(propertyName).LoadAsync().ConfigureAwait(false);
     }
 
+    /// <summary>
+    ///     Loads the navigations at the given paths. A path goes on through every navigation it names, collections
+    ///     included (<c>Steps.Logs</c> loads the logs of each step).
+    /// </summary>
     public void LoadProperties(TEntity entity, params string[] properties)
     {
-        if (properties is not { Length: > 0 })
+        foreach (var property in (properties ?? []).Where(property => !string.IsNullOrEmpty(property)))
         {
-            return;
-        }
-
-        foreach (var property in properties)
-        {
-            if (string.IsNullOrEmpty(property))
-            {
-                continue;
-            }
-
-            var props = property.Split('.');
-
-            if (props.Length == 1)
-            {
-                LoadProperty(entity, property);
-            }
-            else
-            {
-                LoadCascade(props, entity);
-            }
+            LoadPath(entity, property.Split('.'));
         }
     }
 
+    /// <inheritdoc cref="LoadProperties" />
     public async Task LoadPropertiesAsync(TEntity entity, params string[] properties)
     {
-        if (properties is { Length: > 0 })
+        foreach (var property in (properties ?? []).Where(property => !string.IsNullOrEmpty(property)))
         {
-            foreach (var property in properties)
-            {
-                if (string.IsNullOrEmpty(property))
-                {
-                    continue;
-                }
-
-                var props = property.Split('.');
-
-                if (props.Length == 1)
-                {
-                    await LoadPropertyAsync(entity, property).ConfigureAwait(false);
-                }
-                else
-                {
-                    await LoadCascadeAsync(props, entity).ConfigureAwait(false);
-                }
-            }
+            await LoadPathAsync(entity, property.Split('.')).ConfigureAwait(false);
         }
     }
 
@@ -133,14 +103,7 @@ public class RelationalSet<TEntity> : SetBase<TEntity> where TEntity : class, IE
     public void LoadProperty<TChildEntity>(TChildEntity item, string propertyName)
         where TChildEntity : class
     {
-        if (typeof(IEnumerable).IsAssignableFrom(typeof(TChildEntity).GetProperty(propertyName)!.PropertyType))
-        {
-            DbContext.Entry(item).Collection(propertyName).Load();
-        }
-        else
-        {
-            DbContext.Entry(item).Reference(propertyName).Load();
-        }
+        DbContext.Entry(item).Navigation(propertyName).Load();
     }
 
     public async Task LoadPropertyAsync<TChildEntity, TComplexProperty>(TChildEntity item,
@@ -154,14 +117,7 @@ public class RelationalSet<TEntity> : SetBase<TEntity> where TEntity : class, IE
         CancellationToken cancellationToken = default)
         where TChildEntity : class
     {
-        if (typeof(IEnumerable).IsAssignableFrom(typeof(TChildEntity).GetProperty(propertyName)!.PropertyType))
-        {
-            await DbContext.Entry(item).Collection(propertyName).LoadAsync(cancellationToken).ConfigureAwait(false);
-        }
-        else
-        {
-            await DbContext.Entry(item).Reference(propertyName).LoadAsync(cancellationToken).ConfigureAwait(false);
-        }
+        await DbContext.Entry(item).Navigation(propertyName).LoadAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public override long UpdateMany(Expression<Func<TEntity, bool>> filter,
@@ -192,45 +148,48 @@ public class RelationalSet<TEntity> : SetBase<TEntity> where TEntity : class, IE
         return RowLocks.LockingQuery(DbContext, InternalDbSet, options, internalQueryAction, limit, NullsPlacement);
     }
 
-    private void LoadCascade(string[] props, object obj, int index = 0)
+    private void LoadPath(object item, string[] path, int index = 0)
     {
-        if (obj == null)
+        var navigation = DbContext.Entry(item).Navigation(path[index]);
+        if (!navigation.IsLoaded)
         {
-            return;
+            navigation.Load();
         }
 
-        var prop = obj.GetType().GetProperty(props[index]);
-        var nextObj = prop?.GetValue(obj);
-        if (nextObj == null)
+        if (index + 1 < path.Length)
         {
-            LoadProperty(obj, props[index]);
-            nextObj = prop?.GetValue(obj);
-        }
-
-        if (props.Length > index + 1)
-        {
-            LoadCascade(props, nextObj, index + 1);
+            foreach (var next in Loaded(navigation))
+            {
+                LoadPath(next, path, index + 1);
+            }
         }
     }
 
-    private async Task LoadCascadeAsync(string[] props, object obj, int index = 0)
+    private async Task LoadPathAsync(object item, string[] path, int index = 0)
     {
-        if (obj == null)
+        var navigation = DbContext.Entry(item).Navigation(path[index]);
+        if (!navigation.IsLoaded)
         {
-            return;
+            await navigation.LoadAsync().ConfigureAwait(false);
         }
 
-        var prop = obj.GetType().GetProperty(props[index]);
-        var nextObj = prop?.GetValue(obj);
-        if (nextObj == null)
+        if (index + 1 < path.Length)
         {
-            await LoadPropertyAsync(obj, props[index]).ConfigureAwait(false);
-            nextObj = prop?.GetValue(obj);
+            foreach (var next in Loaded(navigation))
+            {
+                await LoadPathAsync(next, path, index + 1).ConfigureAwait(false);
+            }
         }
+    }
 
-        if (props.Length > index + 1)
+    // A copy: loading the next step of the path can add to the collection while it is read.
+    private static List<object> Loaded(NavigationEntry navigation)
+    {
+        return navigation.CurrentValue switch
         {
-            await LoadCascadeAsync(props, nextObj, index + 1).ConfigureAwait(false);
-        }
+            null => [],
+            IEnumerable collection when navigation is CollectionEntry => collection.Cast<object>().ToList(),
+            var reference => [reference]
+        };
     }
 }

@@ -95,4 +95,29 @@ public class ServiceCollectionExtensionsTests
         Assert.That(descriptor!.Lifetime, Is.EqualTo(ServiceLifetime.Scoped),
             "AddRepository must honour the configured lifetime instead of forcing Transient.");
     }
+
+    [Test]
+    public void AddCustomRepositories_SkipsOpenGenerics()
+    {
+        var services = new ServiceCollection();
+
+        services.AddCustomRepositories<FakeQueryableUnitOfWork>(o => o.FromAssembly(typeof(FakeOpenRepository<>).Assembly));
+
+        // One that closes over no entity used to be registered for "TEntity", and building the provider threw.
+        Assert.That(services.Any(d => d.ImplementationType == typeof(FakeOpenRepository<>)), Is.False);
+        Assert.That(services.Any(d => d.ServiceType == typeof(IRepository<FakeEntity, int>)
+                                      && d.ImplementationType == typeof(FakeRepository)), Is.True);
+        Assert.DoesNotThrow(() => services.BuildServiceProvider().Dispose());
+    }
+
+    [Test]
+    public void AddCustomRepositories_ScansTheLoadedAssemblies_ByDefault()
+    {
+        var services = new ServiceCollection();
+
+        services.AddCustomRepositories<FakeQueryableUnitOfWork>(_ => { });
+
+        Assert.That(services.Any(d => d.ImplementationType == typeof(FakeRepository)), Is.True);
+        Assert.DoesNotThrow(() => services.BuildServiceProvider().Dispose());
+    }
 }

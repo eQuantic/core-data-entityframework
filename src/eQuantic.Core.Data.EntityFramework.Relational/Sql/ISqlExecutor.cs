@@ -45,7 +45,7 @@ public interface ISqlExecutor<out TConfig> where TConfig : SqlConfiguration
     /// </example>
     ///</param>
     /// <param name="config">The configuration a vector of parameters values</param>
-    /// <returns>The number of affected records</returns>
+    /// <returns>The first value of the rows it returns, or the number of affected records when it returns none</returns>
     int ExecuteCommand(string sqlCommand, Action<TConfig> config = null);
 
     /// <summary>
@@ -90,13 +90,13 @@ public interface ISqlExecutor<out TConfig> where TConfig : SqlConfiguration
     IEnumerable<TEntity> ExecuteQuery<TEntity>(string sqlQuery, Action<TConfig> config = null) where TEntity : class;
 
     /// <summary>
-    /// Executes the transaction.
+    /// Runs the operation in a transaction: committed when it returns, rolled back when it throws.
     /// </summary>
     /// <param name="operation">The operation.</param>
     void ExecuteTransaction(Action<ISqlUnitOfWork> operation);
 
     /// <summary>
-    /// Executes the transaction async.
+    /// Runs the operation in a transaction: committed when it returns, rolled back when it throws.
     /// </summary>
     /// <param name="operation">The operation.</param>
     /// <param name="cancellationToken">The cancellation token.</param>

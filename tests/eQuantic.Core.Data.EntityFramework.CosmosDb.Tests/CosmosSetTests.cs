@@ -11,10 +11,15 @@ namespace eQuantic.Core.Data.EntityFramework.CosmosDb.Tests;
 /// </summary>
 public class CosmosSetTests
 {
-    private static TestContext NewContext(params TestDoc[] seed)
+    private string _database = "";
+
+    [SetUp]
+    public void NewDatabase() => _database = Guid.NewGuid().ToString();
+
+    private TestContext NewContext(params TestDoc[] seed)
     {
         var options = new DbContextOptionsBuilder<TestContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .UseInMemoryDatabase(_database)
             .Options;
         var context = new TestContext(options);
         if (seed.Length > 0)
@@ -98,5 +103,36 @@ public class CosmosSetTests
         var docs = context.Docs.OrderBy(d => d.Id).ToList();
         Assert.That(docs[0].Count, Is.EqualTo(5));
         Assert.That(docs[1].Count, Is.EqualTo(11));
+    }
+
+    [Test]
+    public async Task Bulk_operations_leave_the_changes_still_to_be_committed()
+    {
+        await using var context = NewContext(
+            new TestDoc { Id = 1, Status = "New", Count = 4 },
+            new TestDoc { Id = 2, Status = "New", Count = 7 },
+            new TestDoc { Id = 3, Status = "Old", Count = 1 },
+            new TestDoc { Id = 4, Status = "Old", Count = 1 });
+        var set = new Set<TestDoc>(context);
+        var changed = await context.Docs.SingleAsync(d => d.Id == 1);
+        var removed = await context.Docs.SingleAsync(d => d.Id == 3);
+        var gone = await context.Docs.SingleAsync(d => d.Id == 4);
+        changed.Count = 40;
+        gone.Count = 10;
+        context.Remove(removed);
+        context.Add(new TestDoc { Id = 5, Status = "New", Count = 9 });
+
+        Assert.That(await set.UpdateManyAsync(d => d.Status == "New", d => new TestDoc { Status = "Paid" }), Is.EqualTo(2));
+        Assert.That(set.DeleteMany(d => d.Id == 4), Is.EqualTo(1));
+
+        // The store has what the operations did, and nothing of what the context holds.
+        await using var other = NewContext();
+        Assert.That(await other.Docs.OrderBy(d => d.Id).Select(d => $"{d.Id} {d.Status} {d.Count}").ToListAsync(),
+            Is.EqualTo(new[] { "1 Paid 4", "2 Paid 7", "3 Old 1" }));
+
+        await context.SaveChangesAsync();
+        other.ChangeTracker.Clear();
+        Assert.That(await other.Docs.OrderBy(d => d.Id).Select(d => $"{d.Id} {d.Status} {d.Count}").ToListAsync(),
+            Is.EqualTo(new[] { "1 Paid 40", "2 Paid 7", "5 New 9" }));
     }
 }

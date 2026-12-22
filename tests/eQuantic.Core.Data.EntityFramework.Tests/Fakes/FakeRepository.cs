@@ -1,4 +1,5 @@
 using eQuantic.Core.Data.EntityFramework.Repository;
+using eQuantic.Core.Data.Repository;
 
 namespace eQuantic.Core.Data.EntityFramework.Tests.Fakes;
 
@@ -10,6 +11,15 @@ namespace eQuantic.Core.Data.EntityFramework.Tests.Fakes;
 internal sealed class FakeRepository : QueryableRepository<FakeEntity, int>
 {
     public FakeRepository(FakeQueryableUnitOfWork unitOfWork) : base(unitOfWork)
+    {
+    }
+}
+
+/// <summary>A repository for any entity, which an application registers as an open generic itself.</summary>
+internal sealed class FakeOpenRepository<TEntity> : QueryableRepository<TEntity, int>
+    where TEntity : class, IEntity<int>
+{
+    public FakeOpenRepository(FakeQueryableUnitOfWork unitOfWork) : base(unitOfWork)
     {
     }
 }

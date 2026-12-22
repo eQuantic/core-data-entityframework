@@ -55,19 +55,27 @@ public abstract class SetBase<TEntity> : Data.Repository.ISet<TEntity> where TEn
         DbContext.Entry<TEntity>(original).CurrentValues.SetValues(current);
     }
 
+    /// <summary>
+    ///     Starts tracking an entity as unchanged. One the context already tracks stays as it is: Entity Framework
+    ///     would take it back to unchanged, and an insert or a change still to be saved would be lost.
+    /// </summary>
     public virtual EntityEntry<TEntity> Attach(TEntity entity)
     {
-        return InternalDbSet.Attach(entity);
+        var entry = DbContext.Entry(entity);
+        return entry.State == EntityState.Detached ? InternalDbSet.Attach(entity) : entry;
     }
 
     public virtual void AttachRange(IEnumerable<TEntity> entities)
     {
-        InternalDbSet.AttachRange(entities);
+        foreach (var entity in entities)
+        {
+            Attach(entity);
+        }
     }
 
     public virtual void AttachRange(params TEntity[] entities)
     {
-        InternalDbSet.AttachRange(entities);
+        AttachRange((IEnumerable<TEntity>)entities);
     }
 
     public virtual void Delete(Expression<Func<TEntity, bool>> filter)
@@ -92,7 +100,7 @@ public abstract class SetBase<TEntity> : Data.Repository.ISet<TEntity> where TEn
 
     public virtual TEntity Find<TKey>(TKey key)
     {
-        return InternalDbSet.Find(key);
+        return InternalDbSet.Find(DbContext.GetKeyValues<TEntity, TKey>(key));
     }
 
     public virtual async Task<TEntity> FindAsync(object[] keyValues, CancellationToken cancellationToken)
@@ -107,7 +115,7 @@ public abstract class SetBase<TEntity> : Data.Repository.ISet<TEntity> where TEn
 
     public virtual async Task<TEntity> FindAsync<TKey>(TKey key, CancellationToken cancellationToken = default)
     {
-        return await InternalDbSet.FindAsync(new object[] { key }, cancellationToken).ConfigureAwait(false);
+        return await InternalDbSet.FindAsync(DbContext.GetKeyValues<TEntity, TKey>(key), cancellationToken).ConfigureAwait(false);
     }
 
     public virtual IEnumerator<TEntity> GetEnumerator()

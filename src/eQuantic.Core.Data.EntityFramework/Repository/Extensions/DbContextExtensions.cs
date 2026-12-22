@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
+using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 
 namespace eQuantic.Core.Data.EntityFramework.Repository.Extensions;
@@ -44,15 +45,7 @@ public static class DbContextExtensions
             var idConstant = Expression.Constant(id, typeof(TKey));
             foreach (var keyProperty in keyProperties)
             {
-                var idPartProperty = typeof(TKey).GetProperty(keyProperty.Name);
-                if (idPartProperty == null)
-                {
-                    throw new InvalidOperationException(
-                        $"The composite key property '{keyProperty.Name}' of '{typeof(TEntity).Name}' has no " +
-                        $"matching property on the key type '{typeof(TKey).Name}'. A partial key predicate would " +
-                        "match the wrong rows.");
-                }
-
+                var idPartProperty = GetKeyPart<TEntity, TKey>(keyProperty);
                 var property = BuildPropertyAccess(parameter, keyProperty);
                 // Member access on the key constant is parameterized by EF Core.
                 var idPartValue = Expression.Property(idConstant, idPartProperty);
@@ -62,6 +55,26 @@ public static class DbContextExtensions
         }
 
         return expression == null ? null : Expression.Lambda<Func<TEntity, bool>>(expression, parameter);
+    }
+
+    /// <summary>
+    ///     The values of a key in the order Entity Framework's <c>Find</c> takes them: the key itself, or its parts
+    ///     when the primary key is composite.
+    /// </summary>
+    internal static object[] GetKeyValues<TEntity, TKey>(this DbContext dbContext, TKey id)
+    {
+        var keyProperties = GetKeyProperties<TEntity>(dbContext);
+        return keyProperties.Length > 1
+            ? keyProperties.Select(keyProperty => GetKeyPart<TEntity, TKey>(keyProperty).GetValue(id)).ToArray()
+            : new object[] { id };
+    }
+
+    private static PropertyInfo GetKeyPart<TEntity, TKey>(KeyProperty keyProperty)
+    {
+        return typeof(TKey).GetProperty(keyProperty.Name) ?? throw new InvalidOperationException(
+            $"The composite key property '{keyProperty.Name}' of '{typeof(TEntity).Name}' has no " +
+            $"matching property on the key type '{typeof(TKey).Name}'. A partial key predicate would " +
+            "match the wrong rows.");
     }
 
     /// <summary>
