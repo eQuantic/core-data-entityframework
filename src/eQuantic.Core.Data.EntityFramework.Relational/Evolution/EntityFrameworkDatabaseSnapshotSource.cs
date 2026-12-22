@@ -184,10 +184,10 @@ public sealed partial class EntityFrameworkDatabaseSnapshotSource(DbContext cont
     }
 
     // The whole name only: "timestamp with time zone" is not an alias followed by something.
-    [GeneratedRegex(@"^[a-z0-9]+(?=$|\(|\[)(?!.*\) with)")]
+    [GeneratedRegex(@"^[a-z0-9]+(?=$|\(|\[)(?!.*\) with)", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex PostgreSqlName();
 
-    [GeneratedRegex(@"^(tinyint|smallint|mediumint|int|bigint)\(\d+\)")]
+    [GeneratedRegex(@"^(tinyint|smallint|mediumint|int|bigint)\(\d+\)", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex IntegerWidth();
 
     private async Task<Dictionary<string, List<DatabaseField>>> ReadAsync(string sql,

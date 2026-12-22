@@ -207,7 +207,7 @@ internal static class RowLocks
         var head = Regex.Match(text,
             @"\A(?<comments>(?:--[^\n]*\n|\s)*)SELECT (?<alias>[^\s.]+)\." + Regex.Escape(sql.DelimitIdentifier(keyColumn!)) +
             @"\s+(?<source>FROM " + Regex.Escape(sql.DelimitIdentifier(table.Name, table.Schema)) + @" AS \k<alias>(?=\s|\z))",
-            RegexOptions.CultureInvariant);
+            RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
         if (!head.Success)
         {
             throw Refusal("its rows do not come straight from the entity's table (a customization limits them before " +

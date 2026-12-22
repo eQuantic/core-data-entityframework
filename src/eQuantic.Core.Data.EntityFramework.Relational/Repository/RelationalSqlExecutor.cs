@@ -600,7 +600,8 @@ public abstract class RelationalSqlExecutor : ISqlExecutor, IAsyncSqlExecutor, I
                 : match.Value);
     }
 
-    private static readonly Regex PlaceholderPattern = new(@"'(?:[^']|'')*'|\{(\d+)\}", RegexOptions.CultureInvariant);
+    private static readonly Regex PlaceholderPattern = new(@"'(?:[^']|'')*'|\{(\d+)\}",
+        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
     /// <summary>
     /// Gets the query with tag using the specified query

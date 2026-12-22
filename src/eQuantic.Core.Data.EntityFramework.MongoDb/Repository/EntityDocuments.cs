@@ -27,8 +27,8 @@ namespace eQuantic.Core.Data.EntityFramework.MongoDb.Repository;
 ///         what a query of the entity can see: its type in a hierarchy and the model's global filters.
 ///     </para>
 ///     <para>
-///         The provider's own <c>ExecuteDelete</c> and <c>ExecuteUpdate</c> do not replace this: they exist only for
-///         EF Core 10, and refuse every entity that owns another one.
+///         The provider's own <c>ExecuteDelete</c> and <c>ExecuteUpdate</c> do not replace this: they exist for EF Core
+///         10 alone, and the two package lines must change the same documents.
 ///     </para>
 /// </summary>
 internal sealed class EntityDocuments<TEntity> where TEntity : class
