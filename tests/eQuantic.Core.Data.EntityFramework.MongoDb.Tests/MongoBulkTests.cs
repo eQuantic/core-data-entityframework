@@ -31,12 +31,20 @@ public sealed class MongoBulkTests
 
         public string? Street { get; set; }
 
+        public int Door { get; set; }
+
+        public bool Checked { get; set; }
+
+        public string? Note { get; set; }
+
         public Zone? Zone { get; set; }
     }
 
     public sealed class Zone
     {
         public int Code { get; set; }
+
+        public int Floor { get; set; }
     }
 
     public sealed class Line
@@ -101,6 +109,7 @@ public sealed class MongoBulkTests
             {
                 home.HasElementName("home");
                 home.Property(x => x.City).HasElementName("c");
+                home.Ignore(x => x.Note);
                 home.OwnsOne(x => x.Zone);
             });
             run.OwnsMany(x => x.Lines);
@@ -136,7 +145,7 @@ public sealed class MongoBulkTests
         _database = $"bulk_{Guid.NewGuid():N}";
         await using var context = NewContext();
         context.AddRange(
-            new Run { Id = 1, State = 1, Attempts = 5, Home = new Address { City = "Porto", Street = "A", Zone = new Zone { Code = 1 } } },
+            new Run { Id = 1, State = 1, Attempts = 5, Home = new Address { City = "Porto", Street = "A", Door = 9, Checked = true, Zone = new Zone { Code = 1, Floor = 3 } } },
             new Run { Id = 2, State = 2, Attempts = 5 },
             new UrgentRun { Id = 3, State = 3, Pager = "555" },
             new Run { Id = 4, State = 1, Tenant = 2 });
@@ -246,6 +255,16 @@ public sealed class MongoBulkTests
 
         var run = Stored();
         Assert.That((run.State, run.Home!.City, run.Home.Street, run.Home.Zone!.Code), Is.EqualTo((7, city, "A", 2)));
+        Assert.That((run.Home.Door, run.Home.Checked, run.Home.Zone.Floor), Is.EqualTo((9, true, 3)), "they were not given");
+
+        await Set<Run>(context).UpdateManyAsync(x => x.Id == 1, x => new Run { Home = new Address { Door = 0 } });
+        Assert.That((Stored().Home!.Door, Stored().Home!.Checked), Is.EqualTo((0, true)), "a zero that was given");
+
+        // An object made elsewhere does not say which of its values were given.
+        var home = new Address { City = "Faro" };
+        await Set<Run>(context).UpdateManyAsync(x => x.Id == 1, x => new Run { Home = home });
+        run = Stored();
+        Assert.That((run.Home!.City, run.Home.Street, run.Home.Checked), Is.EqualTo(("Faro", "A", false)));
 
         await Set<Run>(context).UpdateManyAsync(x => x.Id == 1, x => new Run { Home = null });
         Assert.That(Stored().Home, Is.Null);
@@ -261,6 +280,7 @@ public sealed class MongoBulkTests
         Assert.Throws<NotSupportedException>(() => runs.UpdateMany(x => x.Id == 1, x => new Run { State = 9, Tags = { "x" } }));
         Assert.Throws<NotSupportedException>(() => runs.UpdateMany(x => x.Id == 1, x => new Run { State = 9, NotMapped = "x" }));
         Assert.Throws<NotSupportedException>(() => runs.UpdateMany(x => x.Id == 1, x => new Run { Home = new Address { City = x.Name } }));
+        Assert.Throws<NotSupportedException>(() => runs.UpdateMany(x => x.Id == 1, x => new Run { Home = new Address { City = "x", Note = "x" } }));
         Assert.Throws<NotSupportedException>(() => runs.UpdateMany(x => x.Id == 1, x => x));
         Assert.That(Stored().State, Is.EqualTo(1));
     }

@@ -171,8 +171,9 @@ var claimed = await jobs.UpdateManyAsync(
 ```
 
 They return how many rows they changed, so a claim like this one succeeds for a single worker. What cannot be written is
-refused with `NotSupportedException`, never left out. On MongoDB, an owned entity is set value by value: the ones it
-does not give, or gives as null, stay as they are.
+refused with `NotSupportedException`, never left out. On MongoDB, an owned entity is set value by value: the ones that
+`new Address { City = "Porto" }` does not give, or gives as null, stay as they are. An object made outside the update
+gives every value it holds, a zero or a `false` included.
 
 ## Transactions and raw SQL
 

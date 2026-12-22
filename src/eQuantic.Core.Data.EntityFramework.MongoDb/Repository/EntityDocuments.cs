@@ -111,7 +111,7 @@ internal sealed class EntityDocuments<TEntity> where TEntity : class
                         "owned entity are computed before the update is sent.");
                 }
 
-                Set(values, navigation, Evaluate(assignment.Expression), "");
+                Set(values, navigation, assignment.Expression, Evaluate(assignment.Expression), "");
             }
             else if (_entityType.FindProperty(binding.Member.Name) is { } property)
             {
@@ -149,9 +149,10 @@ internal sealed class EntityDocuments<TEntity> where TEntity : class
     }
 
     /// <summary>
-    ///     Sets the values of an owned entity one by one, and leaves alone the ones it does not give.
+    ///     Sets the values of an owned entity one by one, and leaves alone the ones it does not give. Made in the update
+    ///     (<c>new Address { City = "Porto" }</c>), it gives what is written there. Made elsewhere, it gives all it holds.
     /// </summary>
-    private void Set(BsonDocument values, IReadOnlyNavigation navigation, object? owned, string prefix)
+    private void Set(BsonDocument values, IReadOnlyNavigation navigation, Expression? source, object? owned, string prefix)
     {
         var owner = navigation.TargetEntityType;
         if (!owner.IsOwned() || navigation.IsCollection)
@@ -167,10 +168,20 @@ internal sealed class EntityDocuments<TEntity> where TEntity : class
             return;
         }
 
+        var given = source is MemberInitExpression { NewExpression.Arguments.Count: 0 } written
+            ? written.Bindings.ToDictionary(binding => binding.Member.Name, binding => (binding as MemberAssignment)?.Expression)
+            : null;
+        if (given?.Keys.FirstOrDefault(name => owner.FindProperty(name) is null && owner.FindNavigation(name) is null) is { } unmapped)
+        {
+            throw new NotSupportedException(
+                $"UpdateMany cannot set '{navigation.Name}.{unmapped}': the model does not map it to the documents of " +
+                $"'{typeof(TEntity).Name}'.");
+        }
+
         var serializer = (IBsonDocumentSerializer)ProviderInternals.GetEntitySerializer(_serializers, owner);
         foreach (var property in owner.GetProperties().Where(property => property.PropertyInfo is not null))
         {
-            if (property.PropertyInfo!.GetValue(owned) is { } value)
+            if (given?.ContainsKey(property.Name) != false && property.PropertyInfo!.GetValue(owned) is { } value)
             {
                 Set(values, Field(serializer, property.Name), value, $"{path}.");
             }
@@ -181,7 +192,7 @@ internal sealed class EntityDocuments<TEntity> where TEntity : class
             var value = child.PropertyInfo!.GetValue(owned);
             if (value is not null && !(child.IsCollection && value is IEnumerable items && !items.Cast<object>().Any()))
             {
-                Set(values, child, value, $"{path}.");
+                Set(values, child, given?.GetValueOrDefault(child.Name), value, $"{path}.");
             }
         }
     }
