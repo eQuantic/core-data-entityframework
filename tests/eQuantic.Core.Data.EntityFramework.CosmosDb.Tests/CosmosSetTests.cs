@@ -119,6 +119,7 @@ public class CosmosSetTests
         var gone = await context.Docs.SingleAsync(d => d.Id == 4);
         changed.Count = 40;
         gone.Count = 10;
+        removed.Count = 90;
         context.Remove(removed);
         context.Add(new TestDoc { Id = 5, Status = "New", Count = 9 });
 

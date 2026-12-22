@@ -407,7 +407,7 @@ public abstract class RelationalSqlExecutor : ISqlExecutor, IAsyncSqlExecutor, I
     /// <summary>
     ///     Builds the stored-procedure invocation. The default is the ANSI <c>CALL name(args)</c> form;
     ///     SQL Server overrides this with <c>EXEC name args</c>. Parameter values are emitted as named
-    ///     placeholders matching the <see cref="DbParameter" />s created by <see cref="SetCommand" />, so
+    ///     placeholders matching the <see cref="DbParameter" />s created by <see cref="NewCommand" />, so
     ///     the values are never interpolated into the SQL text.
     /// </summary>
     /// <param name="name">The procedure name.</param>
@@ -443,7 +443,7 @@ public abstract class RelationalSqlExecutor : ISqlExecutor, IAsyncSqlExecutor, I
 
     /// <summary>
     ///     Builds a comma-separated list of named placeholders (<c>@Param0</c>, <c>@Name</c>, …) using
-    ///     the same naming convention as <see cref="SetCommand" />, so the placeholders bind to the
+    ///     the same naming convention as <see cref="NewCommand" />, so the placeholders bind to the
     ///     parameters added to the command.
     /// </summary>
     /// <param name="parameters">The parameters</param>

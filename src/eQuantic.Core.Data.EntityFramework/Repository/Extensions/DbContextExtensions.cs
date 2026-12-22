@@ -64,6 +64,12 @@ public static class DbContextExtensions
     internal static object[] GetKeyValues<TEntity, TKey>(this DbContext dbContext, TKey id)
     {
         var keyProperties = GetKeyProperties<TEntity>(dbContext);
+        if (id is null)
+        {
+            // Find takes a key without values as one that no row has.
+            return new object[keyProperties.Length];
+        }
+
         return keyProperties.Length > 1
             ? keyProperties.Select(keyProperty => GetKeyPart<TEntity, TKey>(keyProperty).GetValue(id)).ToArray()
             : new object[] { id };

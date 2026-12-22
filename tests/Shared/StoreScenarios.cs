@@ -538,6 +538,15 @@ public abstract class StoreScenarios
         Assert.That(context.Entry(account).State, Is.EqualTo(EntityState.Unchanged));
         Assert.That(await context.Jobs.FindAsync(2), Is.Null, "the database never had it");
         Assert.That(await unitOfWork.CommitAsync(), Is.Zero);
+
+        // Changed first and removed after.
+        job.Attempts = 60;
+        context.Remove(job);
+        unitOfWork.RollbackChanges();
+
+        Assert.That(job.Attempts, Is.EqualTo(5));
+        Assert.That(await unitOfWork.CommitAsync(), Is.Zero);
+        Assert.That(Stored()!.Attempts, Is.EqualTo(5));
     }
 
     [Test]
@@ -632,6 +641,7 @@ public abstract class StoreScenarios
         Assert.That(new QueryableReadRepository<Seat, SeatKey>(unitOfWork).Get(key)?.Guest, Is.EqualTo("here"));
         context.ChangeTracker.Clear();
         Assert.That((await new AsyncQueryableReadRepository<Seat, SeatKey>(unitOfWork).GetAsync(key))?.Guest, Is.EqualTo("here"));
+        Assert.That(unitOfWork.CreateSet<Seat>().Find((SeatKey)null!), Is.Null, "no key finds no row, as with a single one");
     }
 
     [Test]

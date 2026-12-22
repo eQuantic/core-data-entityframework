@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 
 namespace eQuantic.Core.Data.EntityFramework.Repository;
 
@@ -15,8 +16,29 @@ internal static class PendingChanges
     {
         foreach (var entry in context.ChangeTracker.Entries().ToList())
         {
-            entry.State = entry.State == EntityState.Added ? EntityState.Detached : EntityState.Unchanged;
+            if (entry.State == EntityState.Added)
+            {
+                entry.State = EntityState.Detached;
+            }
+            else
+            {
+                Undo(entry);
+            }
         }
+    }
+
+    /// <summary>
+    ///     Entity Framework gives a modified entity its values back when it becomes unchanged, but not one that was
+    ///     changed and then removed: the change would be found again, and saved.
+    /// </summary>
+    private static void Undo(EntityEntry entry)
+    {
+        if (entry.State == EntityState.Deleted)
+        {
+            entry.CurrentValues.SetValues(entry.OriginalValues);
+        }
+
+        entry.State = EntityState.Unchanged;
     }
 
     /// <summary>
@@ -28,15 +50,14 @@ internal static class PendingChanges
     {
         var pending = context.ChangeTracker.Entries()
             .Where(entry => entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
-            .Select(entry => (Entry: entry, entry.State, Values: entry.State == EntityState.Modified
-                ? entry.Properties.Where(property => property.IsModified)
-                    .Select(property => (Property: property, property.CurrentValue)).ToList()
-                : []))
+            .Select(entry => (Entry: entry, entry.State, Values: entry.Properties
+                .Where(property => entry.State != EntityState.Added && IsChanged(property))
+                .Select(property => (Property: property, property.CurrentValue)).ToList()))
             .ToList();
 
         foreach (var (entry, _, _) in pending)
         {
-            entry.State = EntityState.Unchanged;
+            Undo(entry);
         }
 
         return () =>
@@ -53,6 +74,13 @@ internal static class PendingChanges
                 entry.State = state;
             }
         };
+    }
+
+    // A removed entity has no property marked as modified, whatever was changed in it before.
+    private static bool IsChanged(PropertyEntry property)
+    {
+        return property.IsModified
+               || !property.Metadata.GetValueComparer().Equals(property.CurrentValue, property.OriginalValue);
     }
 
     /// <summary>

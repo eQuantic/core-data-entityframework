@@ -40,6 +40,7 @@ public sealed class PostgreSqlStoreTests : StoreScenarios
         document.Property(x => x.Signed).HasColumnType("bool");
         document.Property(x => x.Seen).HasColumnType("timestamptz(3)");
         document.Property<string[]>("Tags").HasColumnType("varchar(10)[]");
+        document.Property<DateTime[]>("Visits").HasColumnType("timestamptz(3)[]");
         document.Property<DateOnly>("Day");
         document.Property<TimeOnly>("Hour").HasColumnType("time(3)");
         document.Property<string>("Data").HasColumnType("jsonb");

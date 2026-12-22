@@ -174,12 +174,16 @@ public sealed partial class EntityFrameworkDatabaseSnapshotSource(DbContext cont
         }
     }
 
-    /// <summary><c>timestamp(3)</c> puts its facet inside the full name: <c>timestamp(3) without time zone</c>.</summary>
+    /// <summary>
+    ///     <c>timestamp(3)</c> puts its precision inside the full name, and an array keeps its brackets at the end:
+    ///     <c>timestamp(3) without time zone[]</c>.
+    /// </summary>
     private static string PostgreSqlType(string known, string facet)
     {
         var space = known.IndexOf(' ');
-        return facet.StartsWith('(') && space > 0 && known.EndsWith("time zone", StringComparison.Ordinal)
-            ? known[..space] + facet + known[space..]
+        var precision = facet.StartsWith('(') ? facet.IndexOf(')') + 1 : 0;
+        return space > 0 && known.EndsWith("time zone", StringComparison.Ordinal)
+            ? known[..space] + facet[..precision] + known[space..] + facet[precision..]
             : known + facet;
     }
 
