@@ -264,6 +264,13 @@ public sealed class MongoBulkTests
         await Set<Run>(context).UpdateManyAsync(x => x.Id == 1, x => new Run { Home = new Address { Door = 0 } });
         Assert.That((Stored().Home!.Door, Stored().Home!.Checked), Is.EqualTo((0, true)), "a zero that was given");
 
+        var toSecond = true;
+        await Set<Run>(context).UpdateManyAsync(x => x.Id == 1,
+            x => new Run { Home = toSecond ? new Address { Zone = new Zone { Floor = 4 } } : new Address { City = "Braga" } });
+        run = Stored();
+        Assert.That((run.Home!.City, run.Home.Checked, run.Home.Zone!.Code, run.Home.Zone.Floor), Is.EqualTo((city, true, 2, 4)),
+            "the one that was chosen says what it gives");
+
         // An object made elsewhere does not say which of its values were given.
         var home = new Address { City = "Faro" };
         await Set<Run>(context).UpdateManyAsync(x => x.Id == 1, x => new Run { Home = home });
@@ -285,6 +292,7 @@ public sealed class MongoBulkTests
         Assert.Throws<NotSupportedException>(() => runs.UpdateMany(x => x.Id == 1, x => new Run { State = 9, NotMapped = "x" }));
         Assert.Throws<NotSupportedException>(() => runs.UpdateMany(x => x.Id == 1, x => new Run { Home = new Address { City = x.Name } }));
         Assert.Throws<NotSupportedException>(() => runs.UpdateMany(x => x.Id == 1, x => new Run { Home = new Address { City = "x", Note = "x" } }));
+        Assert.Throws<NotSupportedException>(() => runs.UpdateMany(x => x.Id == 1, x => new Run { Home = new Address { Area = { Floor = 2 } } }));
         Assert.Throws<NotSupportedException>(() => runs.UpdateMany(x => x.Id == 1, x => x));
         Assert.That(Stored().State, Is.EqualTo(1));
     }

@@ -111,7 +111,8 @@ internal sealed class EntityDocuments<TEntity> where TEntity : class
                         "owned entity are computed before the update is sent.");
                 }
 
-                Set(values, navigation, assignment.Expression, Evaluate(assignment.Expression), "");
+                var source = Chosen(assignment.Expression);
+                Set(values, navigation, source, Evaluate(source), "");
             }
             else if (_entityType.FindProperty(binding.Member.Name) is { } property)
             {
@@ -168,16 +169,7 @@ internal sealed class EntityDocuments<TEntity> where TEntity : class
             return;
         }
 
-        var given = source is MemberInitExpression { NewExpression.Arguments.Count: 0 } written
-            ? written.Bindings.ToDictionary(binding => binding.Member.Name, binding => (binding as MemberAssignment)?.Expression)
-            : null;
-        if (given?.Keys.FirstOrDefault(name => owner.FindProperty(name) is null && owner.FindNavigation(name) is null) is { } unmapped)
-        {
-            throw new NotSupportedException(
-                $"UpdateMany cannot set '{navigation.Name}.{unmapped}': the model does not map it to the documents of " +
-                $"'{typeof(TEntity).Name}'.");
-        }
-
+        var given = Given(navigation, source);
         var serializer = (IBsonDocumentSerializer)ProviderInternals.GetEntitySerializer(_serializers, owner);
         foreach (var property in owner.GetProperties().Where(property => property.PropertyInfo is not null))
         {
@@ -193,9 +185,54 @@ internal sealed class EntityDocuments<TEntity> where TEntity : class
             var value = child.PropertyInfo!.GetValue(owned);
             if (value is not null && !(child.IsCollection && value is IEnumerable items && !items.Cast<object>().Any()))
             {
-                Set(values, child, given?.GetValueOrDefault(child.Name), value, $"{path}.");
+                Set(values, child, given is null ? null : Chosen(given[child.Name]), value, $"{path}.");
             }
         }
+    }
+
+    /// <summary>
+    ///     What an owned entity made in the update gives, by name, or <c>null</c> for one made elsewhere, which does not say.
+    /// </summary>
+    private static Dictionary<string, Expression>? Given(IReadOnlyNavigation navigation, Expression? source)
+    {
+        if (source is not MemberInitExpression { NewExpression.Arguments.Count: 0 } written)
+        {
+            return null;
+        }
+
+        var owner = navigation.TargetEntityType;
+        var given = new Dictionary<string, Expression>();
+        foreach (var binding in written.Bindings)
+        {
+            var name = binding.Member.Name;
+            if (binding is not MemberAssignment assignment)
+            {
+                throw new NotSupportedException(
+                    $"UpdateMany cannot set '{navigation.Name}.{name}' that way: only the assignment of a property is supported.");
+            }
+
+            if (owner.FindProperty(name) is null && owner.FindNavigation(name) is null)
+            {
+                throw new NotSupportedException(
+                    $"UpdateMany cannot set '{navigation.Name}.{name}': the model does not map it to the documents of " +
+                    $"'{typeof(TEntity).Name}'.");
+            }
+
+            given[name] = assignment.Expression;
+        }
+
+        return given;
+    }
+
+    /// <summary>The side of a conditional that is written: it is what says which values are given.</summary>
+    private static Expression Chosen(Expression value)
+    {
+        return value switch
+        {
+            ConditionalExpression conditional => Chosen((bool)Evaluate(conditional.Test)! ? conditional.IfTrue : conditional.IfFalse),
+            UnaryExpression { NodeType: ExpressionType.Convert } conversion => Chosen(conversion.Operand),
+            _ => value,
+        };
     }
 
     private static void Set(BsonDocument values, BsonSerializationInfo field, object? value, string prefix)
