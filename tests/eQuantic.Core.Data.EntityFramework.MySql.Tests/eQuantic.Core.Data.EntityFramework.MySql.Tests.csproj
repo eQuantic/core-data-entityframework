@@ -1,8 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <!-- .NET 8 only: Pomelo has no release for EF Core 10, and its 9.0.0 does not run on it. -->
-        <TargetFramework>net8.0</TargetFramework>
+        <!-- The package line under test: .NET 10 unless -p:TestFramework=net8.0 asks for the .NET 8 one. -->
+        <TestFramework Condition="'$(TestFramework)' == ''">net10.0</TestFramework>
+        <TargetFramework>$(TestFramework)</TargetFramework>
         <LangVersion>latest</LangVersion>
         <Nullable>enable</Nullable>
         <ImplicitUsings>enable</ImplicitUsings>
@@ -20,11 +21,13 @@
     </ItemGroup>
 
     <ItemGroup>
-        <ProjectReference Include="../../src/eQuantic.Core.Data.EntityFramework.MySql/eQuantic.Core.Data.EntityFramework.MySql.Net8.csproj" />
+        <ProjectReference Include="../../src/eQuantic.Core.Data.EntityFramework.MySql/eQuantic.Core.Data.EntityFramework.MySql.Net10.csproj" Condition="'$(TargetFramework)' == 'net10.0'" />
+        <ProjectReference Include="../../src/eQuantic.Core.Data.EntityFramework.MySql/eQuantic.Core.Data.EntityFramework.MySql.Net8.csproj" Condition="'$(TargetFramework)' == 'net8.0'" />
     </ItemGroup>
 
     <ItemGroup>
         <Compile Include="../Shared/RowLockScenarios.cs" Link="RowLockScenarios.cs" />
+        <Compile Include="../Shared/StoreScenarios.cs" Link="StoreScenarios.cs" />
     </ItemGroup>
 
     <ItemGroup>
