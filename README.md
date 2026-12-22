@@ -159,13 +159,48 @@ await unitOfWork.CommitTransactionAsync();
   entity spread over several tables or read from a view; and, outside SQL Server, a customization that skips rows or
   limits them before another step.
 
+## Changing many rows at once
+
+`UpdateMany` and `DeleteMany` run in the store, at once, in the transaction of the context if it has one. They keep to
+the model's global filters, and a value may read the row it changes:
+
+```csharp
+var claimed = await jobs.UpdateManyAsync(
+    x => x.Id == id && x.State == JobState.Queued,
+    x => new Job { State = JobState.Running, Attempts = x.Attempts + 1 });
+```
+
+They return how many rows they changed, so a claim like this one succeeds for a single worker. What cannot be written is
+refused with `NotSupportedException`, never left out. On MongoDB, an owned entity is set value by value: the ones it
+does not give, or gives as null, stay as they are.
+
+## Transactions and raw SQL
+
+The relational units of work implement `ISqlUnitOfWork`. `ExecuteTransactionAsync` commits when the operation returns
+and undoes everything when it throws; within a transaction already open, it is part of it:
+
+```csharp
+await unitOfWork.ExecuteTransactionAsync(async sql =>
+{
+    await orders.UpdateManyAsync(x => x.Id == id, x => new OrderData { Status = OrderStatus.Paid });
+    await sql.ExecuteCommandAsync("UPDATE stock SET reserved = reserved - {0} WHERE sku = {1}",
+        o => o.WithParameters(quantity, sku));
+});
+```
+
+- Raw commands run in whichever transaction the context is in, and leave its connection as they found it.
+- Parameters are positional (`{0}`, or `@Param0`) or named (`ParamValue.Create("sku", sku)`, read as `@sku`).
+- `ExecuteCommand` and `ExecuteProcedure` return the first value of the rows they read or, when there are none, how many
+  rows they changed.
+- `ExecuteFunction` reads the rows of a function that returns a table (PostgreSQL and SQL Server; MySQL has none).
+
 ## Providers
 
 | Package | Database |
 |---|---|
 | `eQuantic.Core.Data.EntityFramework.SqlServer` | SQL Server |
 | `eQuantic.Core.Data.EntityFramework.PostgreSql` | PostgreSQL |
-| `eQuantic.Core.Data.EntityFramework.MySql` | MySQL (Pomelo) |
+| `eQuantic.Core.Data.EntityFramework.MySql` | MySQL and MariaDB (Pomelo on .NET 8, its fork Microting on .NET 10) |
 | `eQuantic.Core.Data.EntityFramework.MongoDb` | MongoDB (EF Core provider) |
 | `eQuantic.Core.Data.EntityFramework.CosmosDb` | Azure Cosmos DB (EF Core provider) |
 
@@ -186,7 +221,12 @@ new QueryOptions<OrderData>()
 ```
 
 Cosmos has no server-side set-based delete/update (`ExecuteDelete`/`ExecuteUpdate` are relational-only), so
-`DeleteMany`/`UpdateMany` load the matching documents and modify them through the context.
+`DeleteMany`/`UpdateMany` load the matching documents and modify them through the context. Changes the context
+holds and has not committed stay out of them.
+
+**MySQL on .NET 10:** Pomelo has no release for EF Core 10, so the 10.x package brings
+[`Microting.EntityFrameworkCore.MySql`](https://github.com/microting/Pomelo.EntityFrameworkCore.MySql), a maintained
+fork with the same namespaces and the same `UseMySql`. Replace a direct reference to Pomelo with it.
 
 ## Versioning
 
