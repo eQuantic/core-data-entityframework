@@ -187,7 +187,8 @@ internal sealed class EntityDocuments<TEntity> where TEntity : class
             }
         }
 
-        foreach (var child in owner.GetNavigations().Where(child => !child.IsOnDependent && child.PropertyInfo is not null))
+        foreach (var child in owner.GetNavigations().Where(child => !child.IsOnDependent && child.PropertyInfo is not null
+                     && given?.ContainsKey(child.Name) != false))
         {
             var value = child.PropertyInfo!.GetValue(owned);
             if (value is not null && !(child.IsCollection && value is IEnumerable items && !items.Cast<object>().Any()))

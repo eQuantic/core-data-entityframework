@@ -38,6 +38,8 @@ public sealed class MongoBulkTests
         public string? Note { get; set; }
 
         public Zone? Zone { get; set; }
+
+        public Zone Area { get; set; } = new();
     }
 
     public sealed class Zone
@@ -111,6 +113,7 @@ public sealed class MongoBulkTests
                 home.Property(x => x.City).HasElementName("c");
                 home.Ignore(x => x.Note);
                 home.OwnsOne(x => x.Zone);
+                home.OwnsOne(x => x.Area);
             });
             run.OwnsMany(x => x.Lines);
             run.HasQueryFilter(x => x.Tenant == _tenant && !EF.Property<bool>(x, "Hidden"));
@@ -145,7 +148,7 @@ public sealed class MongoBulkTests
         _database = $"bulk_{Guid.NewGuid():N}";
         await using var context = NewContext();
         context.AddRange(
-            new Run { Id = 1, State = 1, Attempts = 5, Home = new Address { City = "Porto", Street = "A", Door = 9, Checked = true, Zone = new Zone { Code = 1, Floor = 3 } } },
+            new Run { Id = 1, State = 1, Attempts = 5, Home = new Address { City = "Porto", Street = "A", Door = 9, Checked = true, Zone = new Zone { Code = 1, Floor = 3 }, Area = new Zone { Code = 8 } } },
             new Run { Id = 2, State = 2, Attempts = 5 },
             new UrgentRun { Id = 3, State = 3, Pager = "555" },
             new Run { Id = 4, State = 1, Tenant = 2 });
@@ -256,6 +259,7 @@ public sealed class MongoBulkTests
         var run = Stored();
         Assert.That((run.State, run.Home!.City, run.Home.Street, run.Home.Zone!.Code), Is.EqualTo((7, city, "A", 2)));
         Assert.That((run.Home.Door, run.Home.Checked, run.Home.Zone.Floor), Is.EqualTo((9, true, 3)), "they were not given");
+        Assert.That(run.Home.Area.Code, Is.EqualTo(8), "nor the one every address starts with");
 
         await Set<Run>(context).UpdateManyAsync(x => x.Id == 1, x => new Run { Home = new Address { Door = 0 } });
         Assert.That((Stored().Home!.Door, Stored().Home!.Checked), Is.EqualTo((0, true)), "a zero that was given");
