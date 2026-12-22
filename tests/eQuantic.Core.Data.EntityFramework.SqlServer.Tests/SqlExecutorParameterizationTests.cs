@@ -27,11 +27,11 @@ public class SqlExecutorParameterizationTests
     }
 
     [Test]
-    public void GetQueryFunction_EmitsPositionalPlaceholders_NotValues()
+    public void BuildFunctionSql_EmitsPositionalPlaceholders_NotValues()
     {
         var config = new DefaultSqlConfiguration().WithParameters(Malicious, 42);
 
-        var sql = RelationalSqlExecutor.GetQueryFunction("dbo.GetUser", config);
+        var sql = NewSqlServerUnitOfWork().BuildFunctionSql("dbo.GetUser", config);
 
         Assert.That(sql, Does.Contain("{0}"));
         Assert.That(sql, Does.Contain("{1}"));
@@ -66,11 +66,11 @@ public class SqlExecutorParameterizationTests
     }
 
     [Test]
-    public void GetParameterValues_PreservesValues_ForPositionalBinding()
+    public void GetQueryParameters_PreservesValues_ForPositionalBinding()
     {
         var config = new DefaultSqlConfiguration().WithParameters(Malicious, 42);
 
-        var values = RelationalSqlExecutor.GetParameterValues(config);
+        var values = NewSqlServerUnitOfWork().GetQueryParameters(config);
 
         Assert.That(values, Has.Length.EqualTo(2));
         Assert.That(values, Does.Contain(Malicious));
@@ -78,9 +78,9 @@ public class SqlExecutorParameterizationTests
     }
 
     [Test]
-    public void GetQueryFunction_EmptyForNoParameters()
+    public void BuildFunctionSql_EmptyForNoParameters()
     {
-        var sql = RelationalSqlExecutor.GetQueryFunction("dbo.NoArgs", new DefaultSqlConfiguration());
+        var sql = NewSqlServerUnitOfWork().BuildFunctionSql("dbo.NoArgs", new DefaultSqlConfiguration());
 
         Assert.That(sql, Does.Not.Contain("{0}"));
     }

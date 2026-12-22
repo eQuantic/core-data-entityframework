@@ -71,7 +71,8 @@ already does this). Documented in the commit.
 test; nothing removed.
 
 Note on **P2**: the current fix **rejects** update expressions that reference the entity (avoids silent
-corruption). Actually supporting them via `$inc`/pipeline updates is left for a future MongoDb iteration.
+corruption). Actually supporting them via `$inc`/pipeline updates is left for a future MongoDb iteration. (Done since: bulk
+updates are now a pipeline translated with Entity Framework's own mapping, and may read the document.)
 
 ## Implementation status (Phase 0 — done, reduced scope)
 

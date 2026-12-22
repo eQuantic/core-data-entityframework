@@ -4,7 +4,7 @@
     <PropertyGroup>
         <Description>Core Data library for Entity Framework and MySQL</Description>
         <AssemblyTitle>eQuantic.Core.Data.EntityFramework.MySql</AssemblyTitle>
-        <Version>10.7.0.0</Version>
+        <Version>10.8.0.0</Version>
         <TargetFramework>net10.0</TargetFramework>
         <AssemblyName>eQuantic.Core.Data.EntityFramework.MySql</AssemblyName>
         <PackageId>eQuantic.Core.Data.EntityFramework.MySql</PackageId>
@@ -12,24 +12,26 @@
         <PackageReleaseNotes>Entity ignorant persistance with Repository Pattern for Entity
             Framework</PackageReleaseNotes>
 
-        <AssemblyVersion>10.7.0.0</AssemblyVersion>
-        <FileVersion>10.7.0.0</FileVersion>
+        <AssemblyVersion>10.8.0.0</AssemblyVersion>
+        <FileVersion>10.8.0.0</FileVersion>
     </PropertyGroup>
 
     <ItemGroup>
         <PackageReference Include="eQuantic.Core" Version="1.8.4" />
-        <PackageReference Include="eQuantic.Core.Data.Abstractions" Version="7.2.0" />
-        <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.10" />
-        <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.10">
+        <PackageReference Include="eQuantic.Core.Data.Abstractions" Version="7.6.0" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16">
             <PrivateAssets>all</PrivateAssets>
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
-        <PackageReference Include="Pomelo.EntityFrameworkCore.MySql" Version="9.0.0" />
-        <!-- Pomelo brings a MySqlConnector with GHSA-473q-m89c-ghf8 (moderate). 2.6.2 is the newest 2.x without it; 3.x is a major Pomelo was not built against. -->
+        <!-- Pomelo has no release for EF Core 10, and its 9.0.0 does not run on it (MissingMethodException on the first
+             query). This is the maintained fork of it, with the same namespaces and the same UseMySql. -->
+        <PackageReference Include="Microting.EntityFrameworkCore.MySql" Version="10.0.16" />
+        <!-- The provider brings 2.6.1. 2.6.2 is the newest 2.x, without GHSA-473q-m89c-ghf8 (moderate); 3.x is a major it was not built against. -->
         <PackageReference Include="MySqlConnector" Version="2.6.2" />
-        <PackageReference Include="Pomelo.EntityFrameworkCore.MySql.NetTopologySuite"
-            Version="9.0.0" />
-        <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="10.0.10">
+        <PackageReference Include="Microting.EntityFrameworkCore.MySql.NetTopologySuite"
+            Version="10.0.16" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="10.0.16">
             <PrivateAssets>all</PrivateAssets>
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>

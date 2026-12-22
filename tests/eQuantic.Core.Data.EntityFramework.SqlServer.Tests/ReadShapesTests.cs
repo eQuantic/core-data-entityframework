@@ -85,6 +85,16 @@ public class ReadShapesTests
     }
 
     [Test]
+    public void A_locking_read_is_refused_on_a_relational_unit_of_work_whose_provider_cannot_lock()
+    {
+        var repository = NewRepository(out var context);
+        using var _ = context;
+
+        Assert.That(() => repository.GetAllAsync(new QueryOptions<Run>().ForUpdate()),
+            Throws.TypeOf<NotSupportedException>().With.Message.Contains("InMemory"));
+    }
+
+    [Test]
     public async Task Take_composes_with_a_first_and_a_single()
     {
         var repository = NewRepository(out var context);

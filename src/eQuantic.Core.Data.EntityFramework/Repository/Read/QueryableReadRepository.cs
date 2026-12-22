@@ -54,7 +54,7 @@ public class QueryableReadRepository<TEntity, TKey> :
 
     public IEnumerable<TEntity> GetAll(QueryOptions<TEntity> options = null)
     {
-        return GetSet().GetQueryable(options);
+        return Rows(GetSet().GetQueryable(options), options);
     }
 
     public IEnumerable<TEntity> GetFiltered(Expression<Func<TEntity, bool>> filter, QueryOptions<TEntity> options = null)
@@ -64,7 +64,7 @@ public class QueryableReadRepository<TEntity, TKey> :
             throw new ArgumentNullException(nameof(filter), FilterExpressionCannotBeNull);
         }
 
-        return GetSet().GetQueryable(options, query => query.Where(filter));
+        return Rows(GetSet().GetQueryable(options, query => query.Where(filter)), options);
     }
 
     public IEnumerable<TEntity> AllMatching(ISpecification<TEntity> specification, QueryOptions<TEntity> options = null)
@@ -74,7 +74,7 @@ public class QueryableReadRepository<TEntity, TKey> :
             throw new ArgumentNullException(nameof(specification), SpecificationCannotBeNull);
         }
 
-        return GetSet().GetQueryable(options, query => query.Where(specification.SatisfiedBy()));
+        return Rows(GetSet().GetQueryable(options, query => query.Where(specification.SatisfiedBy())), options);
     }
 
     public IEnumerable<TResult> GetMapped<TResult>(Expression<Func<TEntity, TResult>> map, QueryOptions<TEntity> options = null)
@@ -84,12 +84,12 @@ public class QueryableReadRepository<TEntity, TKey> :
             throw new ArgumentNullException(nameof(map));
         }
 
-        return GetSet().GetQueryable(options).Select(map);
+        return Rows(GetSet().GetQueryable(options).Select(map), options);
     }
 
     public TEntity GetFirst(QueryOptions<TEntity> options)
     {
-        return GetSet().GetQueryable(options).FirstOrDefault();
+        return GetSet().GetQueryable(options, limit: 1).FirstOrDefault();
     }
 
     public TResult GetFirstMapped<TResult>(Expression<Func<TEntity, TResult>> map, QueryOptions<TEntity> options)
@@ -99,12 +99,12 @@ public class QueryableReadRepository<TEntity, TKey> :
             throw new ArgumentNullException(nameof(map));
         }
 
-        return GetSet().GetQueryable(options).Select(map).FirstOrDefault();
+        return GetSet().GetQueryable(options, limit: 1).Select(map).FirstOrDefault();
     }
 
     public TEntity GetSingle(QueryOptions<TEntity> options)
     {
-        return GetSet().GetQueryable(options).SingleOrDefault();
+        return GetSet().GetQueryable(options, limit: 2).SingleOrDefault();
     }
 
     public PagedResult<TEntity> GetPaged(PageRequest page, QueryOptions<TEntity> options = null)
@@ -237,6 +237,16 @@ public class QueryableReadRepository<TEntity, TKey> :
         // owns its lifetime. Disposing it here would tear down the shared DbContext out from under the
         // other repositories in the same scope.
         _disposed = true;
+    }
+
+    /// <summary>
+    ///     The rows of a synchronous read, deferred until they are enumerated as they always were, except for a locking
+    ///     read, which runs now: enumerated later it could run after its transaction ended, and enumerated twice it
+    ///     would claim twice.
+    /// </summary>
+    private static IEnumerable<TRow> Rows<TRow>(IQueryable<TRow> query, QueryOptions<TEntity> options)
+    {
+        return options is { LocksRows: true } ? query.ToList() : query;
     }
 
     internal virtual SetBase<TEntity> GetSet()

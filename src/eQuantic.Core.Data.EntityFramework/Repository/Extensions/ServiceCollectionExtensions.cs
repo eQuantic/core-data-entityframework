@@ -86,7 +86,8 @@ public static class ServiceCollectionExtensions
         var lifetime = repoOptions.GetLifetime();
         var types = repoOptions.GetAssemblies()
             .SelectMany(GetLoadableTypes)
-            .Where(o => o is { IsAbstract: false, IsInterface: false } &&
+            // An open generic repository (this library's own included) closes over no entity to register it for.
+            .Where(o => o is { IsAbstract: false, IsInterface: false, ContainsGenericParameters: false } &&
                         o.GetInterfaces().Any(i => i == typeof(IRepository)));
         foreach (var type in types)
         {
@@ -99,22 +100,13 @@ public static class ServiceCollectionExtensions
 
     private static void AddRepository(Type interfaceType, Type type, IServiceCollection services, ServiceLifetime lifetime)
     {
-        var interfaces = type.GetInterfaces();
-        var repoInterface = interfaces.FirstOrDefault(o =>
-            o.GenericTypeArguments.Length > 0 && o.GetGenericTypeDefinition() == interfaceType);
-
-        if (repoInterface == null)
+        foreach (var repoInterface in type.GetInterfaces()
+                     .Where(o => o.IsGenericType && o.GetGenericTypeDefinition() == interfaceType))
         {
-            return;
+            // Honour the configured lifetime instead of forcing Transient, and use TryAdd so calling the
+            // registration twice does not produce duplicate descriptors.
+            services.TryAdd(new ServiceDescriptor(repoInterface, type, lifetime));
         }
-
-        var entityType = repoInterface.GenericTypeArguments[0];
-        var keyType = repoInterface.GenericTypeArguments[1];
-
-        // Honour the configured lifetime instead of forcing Transient, and use TryAdd so calling the
-        // registration twice does not produce duplicate descriptors.
-        services.TryAdd(new ServiceDescriptor(
-            interfaceType.MakeGenericType(entityType, keyType), type, lifetime));
     }
 
     private static IEnumerable<Type> GetLoadableTypes(Assembly assembly)

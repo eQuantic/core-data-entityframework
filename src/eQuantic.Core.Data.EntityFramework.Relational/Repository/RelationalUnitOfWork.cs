@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
 using System.Threading;
 using System.Threading.Tasks;
 using eQuantic.Core.Data.EntityFramework.Relational.Sql;
+using eQuantic.Core.Data.EntityFramework.Repository;
 using eQuantic.Core.Data.Repository;
 using eQuantic.Core.Data.Repository.Options;
 using Microsoft.EntityFrameworkCore;
@@ -18,6 +20,11 @@ namespace eQuantic.Core.Data.EntityFramework.Relational.Repository;
 /// </summary>
 public abstract class RelationalUnitOfWork : RelationalSqlExecutor
 {
+    // One lock per database: two contexts of one process must not migrate the same database at once, and the second
+    // has to find it migrated when its call returns.
+    private protected static readonly ConcurrentDictionary<string, object> Migrations = new();
+
+    [Obsolete("No longer read. UpdateDatabase waits for a migration of the same database instead of skipping its own.")]
     protected static int IsMigrating;
 
     protected RelationalUnitOfWork(DbContext context) : base(context)
@@ -46,52 +53,38 @@ public abstract class RelationalUnitOfWork<TDbContext> : RelationalUnitOfWork, I
 
     public int CommitAndRefreshChanges()
     {
-        var changes = 0;
-        var saveFailed = false;
-
-        do
+        while (true)
         {
             try
             {
-                changes = _context.SaveChanges();
-
-                saveFailed = false;
+                return _context.SaveChanges();
             }
-            catch (DbUpdateConcurrencyException ex)
+            catch (DbUpdateConcurrencyException conflict)
             {
-                saveFailed = true;
-
-                ex.Entries.ToList()
-                    .ForEach(entry => entry.OriginalValues.SetValues(entry.GetDatabaseValues()));
+                if (!PendingChanges.TakeStoredValues(conflict))
+                {
+                    throw;
+                }
             }
-        } while (saveFailed);
-
-        return changes;
+        }
     }
 
     public async Task<int> CommitAndRefreshChangesAsync(CancellationToken cancellationToken = default)
     {
-        var changes = 0;
-        var saveFailed = false;
-
-        do
+        while (true)
         {
             try
             {
-                changes = await _context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-                saveFailed = false;
+                return await _context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             }
-            catch (DbUpdateConcurrencyException ex)
+            catch (DbUpdateConcurrencyException conflict)
             {
-                saveFailed = true;
-
-                ex.Entries.ToList()
-                    .ForEach(entry => entry.OriginalValues.SetValues(entry.GetDatabaseValues()));
+                if (!PendingChanges.TakeStoredValues(conflict))
+                {
+                    throw;
+                }
             }
-        } while (saveFailed);
-
-        return changes;
+        }
     }
 
     public async Task<int> CommitAsync(CancellationToken cancellationToken = default)
@@ -200,11 +193,7 @@ public abstract class RelationalUnitOfWork<TDbContext> : RelationalUnitOfWork, I
 
     public void RollbackChanges()
     {
-        // set all entities in change tracker
-        // as 'unchanged state'
-        _context?.ChangeTracker.Entries()
-            .ToList()
-            .ForEach(entry => entry.State = EntityState.Unchanged);
+        PendingChanges.Rollback(_context);
     }
 
     public void SetModified<TEntity>(TEntity item) where TEntity : class
@@ -215,18 +204,10 @@ public abstract class RelationalUnitOfWork<TDbContext> : RelationalUnitOfWork, I
 
     public void UpdateDatabase()
     {
-        if (0 != Interlocked.Exchange(ref IsMigrating, 1))
-        {
-            return;
-        }
-
-        try
+        var connection = _context.Database.GetDbConnection();
+        lock (Migrations.GetOrAdd($"{connection.DataSource}/{connection.Database}", _ => new object()))
         {
             _context.Database.Migrate();
-        }
-        finally
-        {
-            Interlocked.Exchange(ref IsMigrating, 0);
         }
     }
 

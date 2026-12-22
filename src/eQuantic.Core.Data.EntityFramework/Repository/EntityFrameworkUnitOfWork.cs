@@ -49,52 +49,38 @@ public abstract class EntityFrameworkUnitOfWork : IQueryableUnitOfWork
 
     public int CommitAndRefreshChanges()
     {
-        var changes = 0;
-        var saveFailed = false;
-
-        do
+        while (true)
         {
             try
             {
-                changes = Context.SaveChanges();
-
-                saveFailed = false;
+                return Context.SaveChanges();
             }
-            catch (DbUpdateConcurrencyException ex)
+            catch (DbUpdateConcurrencyException conflict)
             {
-                saveFailed = true;
-
-                ex.Entries.ToList()
-                    .ForEach(entry => entry.OriginalValues.SetValues(entry.GetDatabaseValues()));
+                if (!PendingChanges.TakeStoredValues(conflict))
+                {
+                    throw;
+                }
             }
-        } while (saveFailed);
-
-        return changes;
+        }
     }
 
     public async Task<int> CommitAndRefreshChangesAsync(CancellationToken cancellationToken = default)
     {
-        var changes = 0;
-        var saveFailed = false;
-
-        do
+        while (true)
         {
             try
             {
-                changes = await Context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-                saveFailed = false;
+                return await Context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             }
-            catch (DbUpdateConcurrencyException ex)
+            catch (DbUpdateConcurrencyException conflict)
             {
-                saveFailed = true;
-
-                ex.Entries.ToList()
-                    .ForEach(entry => entry.OriginalValues.SetValues(entry.GetDatabaseValues()));
+                if (!PendingChanges.TakeStoredValues(conflict))
+                {
+                    throw;
+                }
             }
-        } while (saveFailed);
-
-        return changes;
+        }
     }
 
     public async Task<int> CommitAsync(CancellationToken cancellationToken = default)
@@ -169,10 +155,7 @@ public abstract class EntityFrameworkUnitOfWork : IQueryableUnitOfWork
 
     public void RollbackChanges()
     {
-        // set all entities in change tracker as 'unchanged state'
-        Context?.ChangeTracker.Entries()
-            .ToList()
-            .ForEach(entry => entry.State = EntityState.Unchanged);
+        PendingChanges.Rollback(Context);
     }
 
     public void SetModified<TEntity>(TEntity item) where TEntity : class

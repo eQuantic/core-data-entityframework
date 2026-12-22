@@ -50,6 +50,19 @@ public class CosmosNullsOrderTests
     }
 
     [Test]
+    public void A_locking_read_is_refused_before_any_request()
+    {
+        using var context = NewContext();
+        var repository = new AsyncQueryableReadRepository<TestDoc, int>(
+            new DefaultUnitOfWork(new NoServices(), context));
+
+        var refusal = Assert.ThrowsAsync<NotSupportedException>(() =>
+            repository.GetAllAsync(new QueryOptions<TestDoc>().Take(1).ForUpdate(skipLocked: true)));
+
+        Assert.That(refusal!.Message, Does.Contain("no row locks"));
+    }
+
+    [Test]
     public void A_key_that_cannot_hold_null_needs_no_placement()
     {
         using var context = NewContext();

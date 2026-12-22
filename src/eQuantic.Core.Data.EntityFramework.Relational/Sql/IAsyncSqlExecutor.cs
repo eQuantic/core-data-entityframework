@@ -53,7 +53,7 @@ public interface IAsyncSqlExecutor<out TConfig> where TConfig : SqlConfiguration
     /// <param name="sqlCommand">Command to execute</param>
     /// <param name="config"></param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The number of affected records</returns>
+    /// <returns>The first value of the rows it returns, or the number of affected records when it returns none</returns>
     Task<int> ExecuteCommandAsync(string sqlCommand, Action<TConfig> config = null, CancellationToken cancellationToken = default);
 
     /// <summary>

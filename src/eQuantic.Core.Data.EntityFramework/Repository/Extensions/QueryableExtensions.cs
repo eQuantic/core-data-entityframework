@@ -119,6 +119,25 @@ public static class QueryableExtensions
     }
 
     /// <summary>
+    ///     Refuses a row lock (<c>ForUpdate</c>) on a read that returns no rows to lock (a count, a sum, an
+    ///     <c>Any</c>) or that counts them first (a page): the count or the test would run and lock nothing.
+    /// </summary>
+    /// <typeparam name="TEntity">The type of the entity.</typeparam>
+    /// <param name="options">The read's options.</param>
+    /// <param name="read">The read, as the message names it (<c>CountAsync</c>).</param>
+    internal static void RefuseRowLocks<TEntity>(QueryOptions<TEntity> options, string read)
+        where TEntity : class
+    {
+        if (options is { LocksRows: true })
+        {
+            throw new NotSupportedException(
+                $"ForUpdate locks the rows a read returns, and {read} counts or tests rows rather than only returning " +
+                "them. Claim the rows with a locking read (GetAllAsync with Take and ForUpdate) inside the " +
+                "transaction instead.");
+        }
+    }
+
+    /// <summary>
     ///     Eagerly loads a shaped collection include through EF Core's filtered include
     ///     (<c>Include(x =&gt; x.Steps.Where(…).OrderBy(…).Skip(…).Take(…))</c>): each parent gets exactly the
     ///     related entities the shape keeps, in its order.
@@ -295,6 +314,44 @@ public static class QueryableExtensions
         NullsPlacement placement = NullsPlacement.AnyExpression)
         where TEntity : class
     {
+        var query = source.ApplyCriteria(options, internalQueryAction);
+
+        if (options == null)
+        {
+            return query;
+        }
+
+        query = query.ApplyIncludes(options, placement)
+            .ApplySorts(options.Sortings, options.NullsOrderOf, placement);
+
+        if (options.SkipCount is > 0)
+        {
+            query = query.Skip(options.SkipCount.Value);
+        }
+
+        if (options.TakeCount is { } take)
+        {
+            query = query.Take(take);
+        }
+
+        query = query.ApplyModes(options);
+
+        if (options.AfterCustomization != null)
+        {
+            query = options.AfterCustomization(query);
+        }
+
+        return query;
+    }
+
+    /// <summary>
+    ///     The first step of <see cref="ApplyOptions{TEntity}" />: which rows match (the before-customization, the
+    ///     specification, the filter and the per-call <paramref name="internalQueryAction" />).
+    /// </summary>
+    internal static IQueryable<TEntity> ApplyCriteria<TEntity>(this IQueryable<TEntity> source,
+        QueryOptions<TEntity> options, Func<IQueryable<TEntity>, IQueryable<TEntity>> internalQueryAction)
+        where TEntity : class
+    {
         var query = source;
 
         if (options?.BeforeCustomization != null)
@@ -317,11 +374,14 @@ public static class QueryableExtensions
             query = internalQueryAction(query);
         }
 
-        if (options == null)
-        {
-            return query;
-        }
+        return query;
+    }
 
+    /// <summary>The step of <see cref="ApplyOptions{TEntity}" /> that loads related entities.</summary>
+    internal static IQueryable<TEntity> ApplyIncludes<TEntity>(this IQueryable<TEntity> query,
+        QueryOptions<TEntity> options, NullsPlacement placement)
+        where TEntity : class
+    {
         if (options.IncludePaths.Count > 0)
         {
             // A shaped path is loaded by its filtered include; a longer path through it ("Steps.Logs") keeps its
@@ -335,21 +395,17 @@ public static class QueryableExtensions
             query = query.IncludeShaped(shape, placement);
         }
 
-        if (options.Sortings.Count > 0)
-        {
-            query = query.ApplySorts(options.Sortings, options.NullsOrderOf, placement);
-        }
+        return query;
+    }
 
-        if (options.SkipCount is > 0)
-        {
-            query = query.Skip(options.SkipCount.Value);
-        }
-
-        if (options.TakeCount is { } take)
-        {
-            query = query.Take(take);
-        }
-
+    /// <summary>
+    ///     The step of <see cref="ApplyOptions{TEntity}" /> that says how the read runs: tracking, the global query
+    ///     filters and the tag.
+    /// </summary>
+    internal static IQueryable<TEntity> ApplyModes<TEntity>(this IQueryable<TEntity> query,
+        QueryOptions<TEntity> options)
+        where TEntity : class
+    {
         if (options.AsNoTracking)
         {
             query = query.AsNoTracking();
@@ -363,11 +419,6 @@ public static class QueryableExtensions
         if (!string.IsNullOrEmpty(options.Tag))
         {
             query = query.TagWith(options.Tag);
-        }
-
-        if (options.AfterCustomization != null)
-        {
-            query = options.AfterCustomization(query);
         }
 
         return query;

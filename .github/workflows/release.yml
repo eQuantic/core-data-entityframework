@@ -59,19 +59,26 @@ jobs:
           retention-days: 7
 
   test:
-    name: Test ${{ matrix.project }}
+    name: Test ${{ matrix.suite.project }} (${{ matrix.suite.framework }})
     runs-on: ubuntu-latest
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
-        project:
-          - tests/eQuantic.Core.Data.EntityFramework.Tests/eQuantic.Core.Data.EntityFramework.Tests.csproj
-          - tests/eQuantic.Core.Data.EntityFramework.SqlServer.Tests/eQuantic.Core.Data.EntityFramework.SqlServer.Tests.csproj
-          - tests/eQuantic.Core.Data.EntityFramework.MongoDb.Tests/eQuantic.Core.Data.EntityFramework.MongoDb.Tests.csproj
-          - tests/eQuantic.Core.Data.EntityFramework.CosmosDb.Tests/eQuantic.Core.Data.EntityFramework.CosmosDb.Tests.csproj
-          - tests/eQuantic.Core.Data.EntityFramework.PostgreSql.Tests/eQuantic.Core.Data.EntityFramework.PostgreSql.Tests.csproj
+        # The .NET package line each suite runs on. The providers with a server to test against run on both: each line
+        # has its own Entity Framework and its own provider, and the library is built on what they generate.
+        suite:
+          - { project: tests/eQuantic.Core.Data.EntityFramework.Tests/eQuantic.Core.Data.EntityFramework.Tests.csproj, framework: net10.0 }
+          - { project: tests/eQuantic.Core.Data.EntityFramework.SqlServer.Tests/eQuantic.Core.Data.EntityFramework.SqlServer.Tests.csproj, framework: net10.0 }
+          - { project: tests/eQuantic.Core.Data.EntityFramework.SqlServer.Tests/eQuantic.Core.Data.EntityFramework.SqlServer.Tests.csproj, framework: net8.0 }
+          - { project: tests/eQuantic.Core.Data.EntityFramework.MongoDb.Tests/eQuantic.Core.Data.EntityFramework.MongoDb.Tests.csproj, framework: net10.0 }
+          - { project: tests/eQuantic.Core.Data.EntityFramework.MongoDb.Tests/eQuantic.Core.Data.EntityFramework.MongoDb.Tests.csproj, framework: net8.0 }
+          - { project: tests/eQuantic.Core.Data.EntityFramework.CosmosDb.Tests/eQuantic.Core.Data.EntityFramework.CosmosDb.Tests.csproj, framework: net10.0 }
+          - { project: tests/eQuantic.Core.Data.EntityFramework.PostgreSql.Tests/eQuantic.Core.Data.EntityFramework.PostgreSql.Tests.csproj, framework: net10.0 }
+          - { project: tests/eQuantic.Core.Data.EntityFramework.PostgreSql.Tests/eQuantic.Core.Data.EntityFramework.PostgreSql.Tests.csproj, framework: net8.0 }
+          - { project: tests/eQuantic.Core.Data.EntityFramework.MySql.Tests/eQuantic.Core.Data.EntityFramework.MySql.Tests.csproj, framework: net10.0 }
+          - { project: tests/eQuantic.Core.Data.EntityFramework.MySql.Tests/eQuantic.Core.Data.EntityFramework.MySql.Tests.csproj, framework: net8.0 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -85,7 +92,7 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-nuget-
       - name: Test
-        run: dotnet test ${{ matrix.project }} --configuration Release
+        run: dotnet test ${{ matrix.suite.project }} --configuration Release -p:TestFramework=${{ matrix.suite.framework }}
 
   publish:
     name: Publish to NuGet.org

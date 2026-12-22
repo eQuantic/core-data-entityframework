@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <!-- The package line under test: .NET 10 unless -p:TestFramework=net8.0 asks for the .NET 8 one. -->
+        <TestFramework Condition="'$(TestFramework)' == ''">net10.0</TestFramework>
+        <TargetFramework>$(TestFramework)</TargetFramework>
+        <LangVersion>latest</LangVersion>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <IsPackable>false</IsPackable>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="coverlet.collector" Version="6.0.4" />
+        <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.0" />
+        <PackageReference Include="NUnit" Version="4.5.0" />
+        <PackageReference Include="NUnit.Analyzers" Version="4.7.0" />
+        <PackageReference Include="NUnit3TestAdapter" Version="5.0.0" />
+        <PackageReference Include="Testcontainers.MariaDb" Version="4.16.0" />
+        <PackageReference Include="Testcontainers.MySql" Version="4.16.0" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="../../src/eQuantic.Core.Data.EntityFramework.MySql/eQuantic.Core.Data.EntityFramework.MySql.Net10.csproj" Condition="'$(TargetFramework)' == 'net10.0'" />
+        <ProjectReference Include="../../src/eQuantic.Core.Data.EntityFramework.MySql/eQuantic.Core.Data.EntityFramework.MySql.Net8.csproj" Condition="'$(TargetFramework)' == 'net8.0'" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <Compile Include="../Shared/RowLockScenarios.cs" Link="RowLockScenarios.cs" />
+        <Compile Include="../Shared/StoreScenarios.cs" Link="StoreScenarios.cs" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <Using Include="NUnit.Framework" />
+    </ItemGroup>
+
+</Project>

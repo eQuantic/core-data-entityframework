@@ -4,7 +4,7 @@
     <PropertyGroup>
         <Description>Core Data library for Entity Framework and MySQL</Description>
         <AssemblyTitle>eQuantic.Core.Data.EntityFramework.MySql</AssemblyTitle>
-        <Version>8.8.0.0</Version>
+        <Version>8.9.0.0</Version>
         <TargetFramework>net8.0</TargetFramework>
         <AssemblyName>eQuantic.Core.Data.EntityFramework.MySql</AssemblyName>
         <PackageId>eQuantic.Core.Data.EntityFramework.MySql</PackageId>
@@ -12,15 +12,15 @@
         <PackageReleaseNotes>Entity ignorant persistance with Repository Pattern for Entity
             Framework</PackageReleaseNotes>
 
-        <AssemblyVersion>8.8.0.0</AssemblyVersion>
-        <FileVersion>8.8.0.0</FileVersion>
+        <AssemblyVersion>8.9.0.0</AssemblyVersion>
+        <FileVersion>8.9.0.0</FileVersion>
     </PropertyGroup>
 
     <ItemGroup>
         <PackageReference Include="eQuantic.Core" Version="1.8.4" />
-        <PackageReference Include="eQuantic.Core.Data.Abstractions" Version="7.2.0" />
-        <PackageReference Include="Microsoft.EntityFrameworkCore" Version="8.0.29" />
-        <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="8.0.29">
+        <PackageReference Include="eQuantic.Core.Data.Abstractions" Version="7.6.0" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore" Version="8.0.34" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="8.0.34">
             <PrivateAssets>all</PrivateAssets>
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
@@ -29,7 +29,7 @@
         <PackageReference Include="MySqlConnector" Version="2.6.2" />
         <PackageReference Include="Pomelo.EntityFrameworkCore.MySql.NetTopologySuite"
             Version="8.0.3" />
-        <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="8.0.29">
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="8.0.34">
             <PrivateAssets>all</PrivateAssets>
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
