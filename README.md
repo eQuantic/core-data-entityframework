@@ -97,7 +97,7 @@ This package is the **Entity Framework Core implementation** of those contracts.
 `QueryOptions<TEntity>` into an EF `IQueryable` — applying, in order, custom *before* hooks, the
 specification and predicate filter, eager `Include`s (shaped ones through a filtered include), sortings
 (server-side / EF-translatable, nulls placed first or last on request), `Skip`/`Take`, `AsNoTracking`, `IgnoreQueryFilters`, query tags and custom *after* hooks — and returns `PagedResult<T>`
-from paged reads. The relational providers also carry a parameterized raw-SQL executor (functions and
+from paged reads. A read can also [lock the rows it returns](#claiming-rows). The relational providers also carry a parameterized raw-SQL executor (functions and
 stored procedures, always via `DbParameter`).
 
 ## How you query
@@ -120,6 +120,44 @@ You reach for whichever filter form fits — member selector, `string` path, `IS
 `Expression<Func<T,bool>>`, a serialized `ExpressionModel<T>`, or an `eQuantic.Linq.Web` query string — all
 end up as one predicate the provider translates. The full query-string grammar is documented in the
 [eQuantic.Linq reference](https://github.com/eQuantic/core-linq/blob/main/docs/query-string-syntax.md).
+
+## Claiming rows
+
+When several workers drain one table (an outbox, a job queue), each wants a batch of rows no other worker
+takes. `ForUpdate` locks the rows a read returns until the transaction ends, and `skipLocked: true` leaves out
+the rows another transaction holds instead of waiting for them:
+
+```csharp
+await unitOfWork.BeginTransactionAsync();
+
+var batch = await jobs.GetAllAsync(new QueryOptions<Job>()
+    .Where(x => x.State == JobState.Queued)
+    .OrderBy(x => x.QueuedAt)
+    .Take(50)
+    .ForUpdate(skipLocked: true));
+
+foreach (var job in batch)
+{
+    job.State = JobState.Running;
+}
+
+await unitOfWork.CommitAsync();
+await unitOfWork.CommitTransactionAsync();
+```
+
+- PostgreSQL and MySQL end the statement that chooses the rows with `FOR UPDATE OF … [SKIP LOCKED]`; SQL Server
+  reads the table with the `UPDLOCK, ROWLOCK[, READPAST]` hint. Includes and maps work as in any read, and only the
+  entity's own rows are locked. MariaDB has no `OF`: a filter or an order through a navigation locks the rows it
+  joins too.
+- It needs a transaction, and throws `InvalidOperationException` without one: the lock would end with the statement.
+- **Index what the claim filters and orders by.** MySQL and SQL Server lock every row a locking read scans, not only
+  the rows it returns, so without an index the first claim holds the whole table.
+- A row the context already tracks keeps the values it was loaded with, as in any Entity Framework read. Claim on a
+  fresh context, or with `NoTracking()`, to see what the last holder wrote.
+- What cannot be locked is refused with `NotSupportedException`, never run without its lock: MongoDB, Cosmos DB and
+  any other provider; a read that counts or tests rows (`CountAsync`, `AnyAsync`, `SumAsync`, `GetPagedAsync`); an
+  entity spread over several tables or read from a view; and, outside SQL Server, a customization that skips rows or
+  limits them before another step.
 
 ## Providers
 

@@ -113,4 +113,19 @@ public sealed class MongoReadShapesTests
 
         Assert.That(page.Select(x => x.Id), Is.EqualTo(Enumerable.Range(11, 10)));
     }
+
+    [Test]
+    public async Task A_locking_read_is_refused_rather_than_run_without_its_lock()
+    {
+        var (context, repository) = await NewAsync(new Run { Id = 1 });
+        await using var _ = context;
+        await using var transaction = await context.Database.BeginTransactionAsync();
+        var claim = new QueryOptions<Run>().Take(1).ForUpdate(skipLocked: true);
+
+        Assert.That(() => repository.GetAllAsync(claim),
+            Throws.TypeOf<NotSupportedException>().With.Message.Contains("no row locks"));
+        Assert.That(() => repository.GetFirstAsync(claim), Throws.TypeOf<NotSupportedException>());
+        Assert.That(() => repository.GetAll(claim), Throws.TypeOf<NotSupportedException>());
+        Assert.That(() => repository.GetAsync(1, claim), Throws.TypeOf<NotSupportedException>());
+    }
 }

@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using eQuantic.Core.Data.EntityFramework.Repository;
 using eQuantic.Core.Data.Repository;
+using eQuantic.Core.Data.Repository.Options;
 using Microsoft.EntityFrameworkCore;
 #if NET6_0 || NETSTANDARD2_1
 using Z.EntityFramework.Plus;
@@ -183,6 +184,12 @@ public class RelationalSet<TEntity> : SetBase<TEntity> where TEntity : class, IE
         var convertedExpression = ExpressionConverter<TEntity>.ConvertExpression(updateExpression);
         return await InternalDbSet.Where(filter).ExecuteUpdateAsync(convertedExpression, cancellationToken).ConfigureAwait(false);
 #endif
+    }
+
+    internal override IQueryable<TEntity> GetLockingQueryable(QueryOptions<TEntity> options,
+        Func<IQueryable<TEntity>, IQueryable<TEntity>> internalQueryAction, int? limit)
+    {
+        return RowLocks.LockingQuery(DbContext, InternalDbSet, options, internalQueryAction, limit, NullsPlacement);
     }
 
     private void LoadCascade(string[] props, object obj, int index = 0)

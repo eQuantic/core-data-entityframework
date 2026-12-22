@@ -90,7 +90,7 @@ public class AsyncQueryableReadRepository<TEntity, TKey> :
 
     public Task<TEntity> GetFirstAsync(QueryOptions<TEntity> options, CancellationToken cancellationToken = default)
     {
-        return GetSet().GetQueryable(options).FirstOrDefaultAsync(cancellationToken);
+        return GetSet().GetQueryable(options, limit: 1).FirstOrDefaultAsync(cancellationToken);
     }
 
     public Task<TResult> GetFirstMappedAsync<TResult>(Expression<Func<TEntity, TResult>> map,
@@ -101,12 +101,12 @@ public class AsyncQueryableReadRepository<TEntity, TKey> :
             throw new ArgumentNullException(nameof(map), MapCannotBeNull);
         }
 
-        return GetSet().GetQueryable(options).Select(map).FirstOrDefaultAsync(cancellationToken);
+        return GetSet().GetQueryable(options, limit: 1).Select(map).FirstOrDefaultAsync(cancellationToken);
     }
 
     public Task<TEntity> GetSingleAsync(QueryOptions<TEntity> options, CancellationToken cancellationToken = default)
     {
-        return GetSet().GetQueryable(options).SingleOrDefaultAsync(cancellationToken);
+        return GetSet().GetQueryable(options, limit: 2).SingleOrDefaultAsync(cancellationToken);
     }
 
     public async Task<PagedResult<TEntity>> GetPagedAsync(PageRequest page, QueryOptions<TEntity> options = null,

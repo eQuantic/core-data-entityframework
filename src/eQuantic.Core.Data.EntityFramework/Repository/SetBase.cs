@@ -205,16 +205,35 @@ public abstract class SetBase<TEntity> : Data.Repository.ISet<TEntity> where TEn
     /// </summary>
     /// <param name="options">The query options, or <c>null</c> for no shaping.</param>
     /// <param name="internalQueryAction">An optional per-call transformation (e.g. an explicit filter).</param>
+    /// <param name="limit">
+    ///     How many rows the read itself takes at most (one for a first, two for a single), or <c>null</c>. The caller
+    ///     still limits the query it gets; only a locking read uses it, to lock no more rows than that.
+    /// </param>
     /// <returns>The shaped query.</returns>
     internal IQueryable<TEntity> GetQueryable(QueryOptions<TEntity> options,
-        Func<IQueryable<TEntity>, IQueryable<TEntity>> internalQueryAction = null)
+        Func<IQueryable<TEntity>, IQueryable<TEntity>> internalQueryAction = null, int? limit = null)
     {
-        return InternalDbSet.ApplyOptions(options, internalQueryAction, NullsPlacement);
+        return options is { LocksRows: true }
+            ? GetLockingQueryable(options, internalQueryAction, limit)
+            : InternalDbSet.ApplyOptions(options, internalQueryAction, NullsPlacement);
+    }
+
+    /// <summary>
+    ///     Shapes a query that locks the rows it returns (<see cref="QueryOptions{TEntity}.ForUpdate" />). A store with
+    ///     no row locks refuses it, which is what happens here: a read that promised a lock must not quietly run
+    ///     without one. The relational set overrides it.
+    /// </summary>
+    internal virtual IQueryable<TEntity> GetLockingQueryable(QueryOptions<TEntity> options,
+        Func<IQueryable<TEntity>, IQueryable<TEntity>> internalQueryAction, int? limit)
+    {
+        throw new NotSupportedException(
+            $"{DbContext.Database.ProviderName} has no row locks, so a read with ForUpdate cannot run here. Claim the " +
+            "rows with a compare-and-set update instead (UpdateManyAsync with the state in its filter).");
     }
 
     /// <summary>
     ///     Shapes a query for a read that works over every matching row (a count, a sum, <c>All</c>) or that pages
-    ///     by itself, refusing <c>Skip</c>/<c>Take</c> first.
+    ///     by itself, refusing <c>Skip</c>/<c>Take</c> and <c>ForUpdate</c> first.
     /// </summary>
     /// <param name="options">The query options, or <c>null</c> for no shaping.</param>
     /// <param name="read">The read, as a refusal names it.</param>
@@ -222,12 +241,13 @@ public abstract class SetBase<TEntity> : Data.Repository.ISet<TEntity> where TEn
     internal IQueryable<TEntity> GetQueryableOverEveryRow(QueryOptions<TEntity> options, string read)
     {
         QueryableExtensions.RefuseRowWindow(options, read);
+        QueryableExtensions.RefuseRowLocks(options, read);
         return GetQueryable(options);
     }
 
     // How this context's store lets a sort place nulls, told by its provider (the document providers live in
     // their own packages, which this one does not reference).
-    private NullsPlacement NullsPlacement => DbContext.Database.ProviderName switch
+    private protected NullsPlacement NullsPlacement => DbContext.Database.ProviderName switch
     {
         "Microsoft.EntityFrameworkCore.Cosmos" => NullsPlacement.SmallestByPathOnly,
         "MongoDB.EntityFrameworkCore" => NullsPlacement.Smallest,
