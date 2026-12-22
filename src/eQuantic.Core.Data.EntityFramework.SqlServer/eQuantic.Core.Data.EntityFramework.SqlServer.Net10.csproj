@@ -19,17 +19,17 @@
     <ItemGroup>
         <PackageReference Include="eQuantic.Core" Version="1.8.4" />
         <PackageReference Include="eQuantic.Core.Data.Abstractions" Version="7.6.0" />
-        <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.10" />
-        <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.10">
+        <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16">
             <PrivateAssets>all</PrivateAssets>
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
-        <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.10" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.16" />
         <!-- Microsoft.Data.SqlClient, through the EF Core 10 provider, brings System.Security.Cryptography.Pkcs 9.0.4 (GHSA-846f-f764-76mx, high). -->
-        <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.15" />
+        <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
         <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer.NetTopologySuite"
-            Version="10.0.10" />
-        <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="10.0.10">
+            Version="10.0.16" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="10.0.16">
             <PrivateAssets>all</PrivateAssets>
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>

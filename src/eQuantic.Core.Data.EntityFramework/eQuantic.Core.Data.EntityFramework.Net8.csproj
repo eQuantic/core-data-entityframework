@@ -19,12 +19,14 @@
 	<ItemGroup>
 		<PackageReference Include="eQuantic.Core" Version="1.8.4" />
 		<PackageReference Include="eQuantic.Core.Data.Abstractions" Version="7.6.0" />
-		<PackageReference Include="Microsoft.EntityFrameworkCore" Version="8.0.29" />
-		<PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="8.0.29">
+		<PackageReference Include="Microsoft.EntityFrameworkCore" Version="8.0.34" />
+		<!-- eQuantic.Linq brings 10.0.0, with GHSA-jhxf-6qff-p2jg and GHSA-mr7c-36pq-2g89 (high). On .NET 10 it is the framework's own. -->
+		<PackageReference Include="System.Text.Json" Version="10.0.16" />
+		<PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="8.0.34">
 			<PrivateAssets>all</PrivateAssets>
 			<IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
 		</PackageReference>
-		<PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="8.0.29">
+		<PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="8.0.34">
 			<PrivateAssets>all</PrivateAssets>
 			<IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
 		</PackageReference>
