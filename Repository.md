@@ -1,6 +1,6 @@
 # Repository walkthrough (Entity Framework Core)
 
-An end-to-end slice built on **eQuantic.Core.Data v5** and this EF Core provider: data entities → a
+An end-to-end slice built on **eQuantic.Core.Data.Abstractions 7** and this EF Core provider: data entities → a
 unit of work → repositories → specifications → a domain service that consumes them. You code against the
 provider-agnostic contracts (`IEntity<TKey>`, `IQueryableUnitOfWork`, `QueryOptions<TEntity>`,
 `PageRequest`/`PagedResult<T>`); the provider supplies the EF Core engine. The examples use SQL Server —
@@ -94,7 +94,8 @@ public class AppUnitOfWork : UnitOfWork<AppDbContext>, IAppUnitOfWork
 
 Register the context and the repositories. `AddRelationalRepositories` wires the unit of work, the generic
 repositories, and — because the relational unit of work implements it — the raw-SQL
-`ISqlUnitOfWork`.
+`ISqlUnitOfWork`. Derive `IAppUnitOfWork` from that one instead (namespace
+`eQuantic.Core.Data.EntityFramework.Relational.Sql`) to have transactions, row locks and raw SQL on your own interface.
 
 ```csharp
 using eQuantic.Core.Data.EntityFramework.Relational.Repository.Extensions;
@@ -287,6 +288,9 @@ long cancelled = await orders.UpdateManyAsync(
     o => o.Status == OrderStatus.Pending,
     o => new OrderData { Status = OrderStatus.Cancelled });
 
+// a value may read the row it changes:
+await orders.UpdateManyAsync(o => o.Customer.IsVip, o => new OrderData { Total = o.Total * 0.9m });
+
 long removed = await orders.DeleteManyAsync(o => o.Total == 0m);
 ```
 
@@ -294,7 +298,8 @@ long removed = await orders.DeleteManyAsync(o => o.Total == 0m);
 
 > The document providers implement these two methods differently — **MongoDB** through its native driver,
 > **Azure Cosmos DB** by loading the matching documents and modifying them through the context (Cosmos has no
-> server-side `ExecuteUpdate`/`ExecuteDelete`). The contract is identical; only the execution differs.
+> server-side `ExecuteUpdate`/`ExecuteDelete`). The contract is identical; only the execution differs. What each one
+> refuses is in the [README](README.md#changing-many-rows-at-once).
 
 ## 8. Custom repositories
 

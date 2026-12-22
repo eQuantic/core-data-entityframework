@@ -82,6 +82,14 @@ The full slice — specifications, custom repositories, a domain service — is 
 > Swap the suffix (`PostgreSql`, `MySql`, `MongoDb`, `CosmosDb`) and the `UseXxx` call to target another
 > database.
 
+On the SQL providers, derive your interface from `ISqlUnitOfWork` instead (in
+`eQuantic.Core.Data.EntityFramework.Relational.Sql`) when you need [transactions, raw SQL](#transactions-and-raw-sql) or
+[row locks](#claiming-rows). It is an `IQueryableUnitOfWork` that has them:
+
+```csharp
+public interface IAppUnitOfWork : ISqlUnitOfWork { }
+```
+
 ## What this package gives you
 
 `eQuantic.Core.Data.Abstractions` defines the **contracts** — `IRepository`, `IUnitOfWork`,
@@ -128,6 +136,7 @@ takes. `ForUpdate` locks the rows a read returns until the transaction ends, and
 the rows another transaction holds instead of waiting for them:
 
 ```csharp
+// unitOfWork is an ISqlUnitOfWork
 await unitOfWork.BeginTransactionAsync();
 
 var batch = await jobs.GetAllAsync(new QueryOptions<Job>()
@@ -161,8 +170,9 @@ await unitOfWork.CommitTransactionAsync();
 
 ## Changing many rows at once
 
-`UpdateMany` and `DeleteMany` run in the store, at once, in the transaction of the context if it has one. They keep to
-the model's global filters, and a value may read the row it changes:
+`UpdateMany` and `DeleteMany` run in the store, at once, in the transaction of the context if it has one
+([Cosmos DB](#providers) has to load the documents first). They keep to the model's global filters, and a value may read
+the row it changes:
 
 ```csharp
 var claimed = await jobs.UpdateManyAsync(
@@ -181,6 +191,7 @@ The relational units of work implement `ISqlUnitOfWork`. `ExecuteTransactionAsyn
 and undoes everything when it throws; within a transaction already open, it is part of it:
 
 ```csharp
+// unitOfWork is an ISqlUnitOfWork
 await unitOfWork.ExecuteTransactionAsync(async sql =>
 {
     await orders.UpdateManyAsync(x => x.Id == id, x => new OrderData { Status = OrderStatus.Paid });
@@ -216,6 +227,8 @@ base `AddQueryableRepositories<TUnitOfWork>()` (document) — the full wiring is
 extension so it doesn't fan out into a cross-partition scan:
 
 ```csharp
+using eQuantic.Core.Data.EntityFramework.CosmosDb;
+
 new QueryOptions<OrderData>()
     .WithPartitionKey(tenantId)
     .Where(o => o.Status, FilterOperator.Equal, OrderStatus.Paid);
@@ -224,6 +237,15 @@ new QueryOptions<OrderData>()
 Cosmos has no server-side set-based delete/update (`ExecuteDelete`/`ExecuteUpdate` are relational-only), so
 `DeleteMany`/`UpdateMany` load the matching documents and modify them through the context. Changes the context
 holds and has not committed stay out of them.
+
+**MongoDB:** `UpdateMany` and `DeleteMany` go to the server through the driver, with the names, converters and global
+filters of your model and the client of your context. They need MongoDB 4.2 or later. They refuse to run inside a
+`TransactionScope`, which MongoDB takes no part in (use `Database.BeginTransaction`, on a replica set), and to compare
+with `<` or `>` a property stored as text, which the server would order as text.
+
+The 8.x and 10.x packages bring version 8.5 and 10.1 of MongoDB's own Entity Framework provider, which refuses complex
+types, keeps a `byte[]` row version in `_version` and throws when a query orders by a converted property. Read its
+[breaking changes](https://github.com/mongodb/mongo-efcore-provider/blob/main/BREAKING-CHANGES.md) before you upgrade.
 
 **MySQL on .NET 10:** Pomelo has no release for EF Core 10, so the 10.x package brings
 [`Microting.EntityFrameworkCore.MySql`](https://github.com/microting/Pomelo.EntityFrameworkCore.MySql), a maintained
@@ -236,8 +258,8 @@ runtime is published as its **own package major** so the EF Core lines never mix
 
 | Your app | Install | Targets |
 |---|---|---|
-| .NET 8 | **8.x** (e.g. `8.2.0`) | `net8.0`, EF Core 8 |
-| .NET 10 | **10.x** (e.g. `10.1.0`) | `net10.0`, EF Core 10 |
+| .NET 8 | **8.x** | `net8.0`, EF Core 8 |
+| .NET 10 | **10.x** | `net10.0`, EF Core 10 |
 
 > The shared multi-framework assemblies (the referenceable base `eQuantic.Core.Data.EntityFramework` and
 > `eQuantic.Core.Data.EntityFramework.Relational`) stay in the **4.x** line on purpose — a neutral lane that
@@ -252,6 +274,8 @@ on staging, that a migration stopped halfway, or that an environment was restore
 than the last release. **Only looking answers those.**
 
 ```csharp
+using eQuantic.Core.Data.EntityFramework.Relational.Evolution;
+
 services.AddDbContext<ShopContext>(options => options.UseNpgsql(connectionString));
 services.AddDriftCheck<ShopContext>();
 ```
@@ -261,6 +285,8 @@ says the tables should be, and what the database actually has — in the provide
 vocabulary, so a healthy schema compares silently:
 
 ```csharp
+using eQuantic.Core.Data.Evolution;
+
 var source = provider.GetRequiredService<IDatabaseSnapshotSource>();
 var report = DriftComparer.Compare(source.Expect(), await source.ObserveAsync());
 
@@ -275,7 +301,7 @@ the model does not map belongs to somebody else — databases get shared — and
 not read at all. The command-line tool [`eqdata drift`](https://github.com/eQuantic/core-data/blob/master/docs/guides/migrations/tooling.md)
 runs the same check and exits non-zero on the first kind, which makes it a deployment gate.
 
-Reading the catalogue is provider-specific: PostgreSQL, MySQL and SQL Server are covered. Any other
+Reading the catalogue is provider-specific: PostgreSQL, MySQL, MariaDB and SQL Server are covered. Any other
 provider says it cannot answer rather than answering wrongly.
 
 **Generating migrations is deliberately absent.** Entity Framework already does that, from the same
