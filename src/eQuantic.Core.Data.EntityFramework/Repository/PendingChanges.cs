@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
@@ -50,7 +51,7 @@ internal static class PendingChanges
     {
         var pending = context.ChangeTracker.Entries()
             .Where(entry => entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
-            .Select(entry => (Entry: entry, entry.State, Values: entry.Properties
+            .Select(entry => (Entry: entry, entry.State, Values: Properties(entry)
                 .Where(property => entry.State != EntityState.Added && IsChanged(property))
                 .Select(property => (Property: property, property.CurrentValue)).ToList()))
             .ToList();
@@ -74,6 +75,17 @@ internal static class PendingChanges
                 entry.State = state;
             }
         };
+    }
+
+    // The ones inside complex types too, which an entry does not list among its own.
+    private static IEnumerable<PropertyEntry> Properties(EntityEntry entry)
+    {
+        return entry.Properties.Concat(entry.ComplexProperties.SelectMany(Properties));
+    }
+
+    private static IEnumerable<PropertyEntry> Properties(ComplexPropertyEntry complex)
+    {
+        return complex.Properties.Concat(complex.ComplexProperties.SelectMany(Properties));
     }
 
     // A removed entity has no property marked as modified, whatever was changed in it before.

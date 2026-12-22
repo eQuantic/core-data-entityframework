@@ -136,4 +136,56 @@ public class CosmosSetTests
         Assert.That(await other.Docs.OrderBy(d => d.Id).Select(d => $"{d.Id} {d.Status} {d.Count}").ToListAsync(),
             Is.EqualTo(new[] { "1 Paid 40", "2 Paid 7", "5 New 9" }));
     }
+
+    [Test]
+    public async Task Bulk_operations_leave_a_change_in_a_complex_type_to_be_committed()
+    {
+        // The in-memory provider does not query complex types, so the operation is on another entity of the context.
+        await using var context = new TripContext(new DbContextOptionsBuilder<TripContext>().UseInMemoryDatabase(_database).Options);
+        var changed = new Trip { Id = 1, To = new Place { City = "Porto", Spot = new Spot { Door = 1 } } };
+        var removed = new Trip { Id = 2, To = new Place { City = "Porto", Spot = new Spot { Door = 1 } } };
+        context.AddRange(changed, removed, new TestDoc { Id = 1, Status = "New" });
+        await context.SaveChangesAsync();
+        (changed.To.City, changed.To.Spot.Door) = ("Faro", 2);
+        (removed.To.City, removed.To.Spot.Door) = ("Faro", 2);
+        context.Remove(removed);
+        var saved = new List<int>();
+        context.SavedChanges += (_, done) => saved.Add(done.EntitiesSavedCount);
+
+        await new Set<TestDoc>(context).UpdateManyAsync(d => d.Id == 1, d => new TestDoc { Status = "Paid" });
+
+        Assert.That((changed.To.City, changed.To.Spot.Door), Is.EqualTo(("Faro", 2)));
+        Assert.That((removed.To.City, removed.To.Spot.Door), Is.EqualTo(("Faro", 2)));
+        Assert.That(context.Entry(removed).State, Is.EqualTo(EntityState.Deleted));
+        await context.SaveChangesAsync();
+        Assert.That(saved, Is.EqualTo(new[] { 1, 2 }), "the document by the operation, and the two trips by the commit");
+    }
+
+    private sealed class Trip
+    {
+        public int Id { get; set; }
+
+        public Place To { get; set; } = new();
+    }
+
+    private sealed class Place
+    {
+        public string? City { get; set; }
+
+        public Spot Spot { get; set; } = new();
+    }
+
+    private sealed class Spot
+    {
+        public int Door { get; set; }
+    }
+
+    private sealed class TripContext(DbContextOptions<TripContext> options) : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder builder)
+        {
+            builder.Entity<TestDoc>();
+            builder.Entity<Trip>().ComplexProperty(x => x.To, to => to.IsRequired().ComplexProperty(x => x.Spot).IsRequired());
+        }
+    }
 }
