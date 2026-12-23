@@ -35,6 +35,32 @@ public sealed class SqlServerStoreTests : StoreScenarios
 
     protected override string Function => "dbo.jobs_after";
 
+    protected override string Collation => "Latin1_General_100_BIN2";
+
+    protected override string OtherCollation => "Latin1_General_100_CS_AS";
+
+    protected override string TextType => "nvarchar(max) NULL";
+
+    protected override string Recollate(string table, string column, string type, string collation) =>
+        $"ALTER TABLE {table} ALTER COLUMN {column} {type.Replace(" NULL", "")} COLLATE {collation} {(type.EndsWith(" NULL") ? "NULL" : "NOT NULL")}";
+
+    private sealed class DefaultContext(DbContextOptions options) : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder builder) =>
+            builder.Entity<Account>().Property<string>("Owner").UseCollation("DATABASE_DEFAULT");
+    }
+
+    [Test]
+    public async Task The_collation_of_the_database_asked_for_by_name_is_not_drift()
+    {
+        var builder = new DbContextOptionsBuilder<DefaultContext>();
+        UseServer(builder, $"default_{Guid.NewGuid():N}");
+        await using var context = new DefaultContext(builder.Options);
+        await context.Database.EnsureCreatedAsync();
+
+        Assert.That(await DriftAsync(context), Is.Empty);
+    }
+
     protected override void ConfigureTypes(EntityTypeBuilder<Document> document)
     {
         document.Property(x => x.Code).HasColumnType("varchar(20)");

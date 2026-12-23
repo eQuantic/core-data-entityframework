@@ -1,5 +1,6 @@
 using System.Transactions;
 using eQuantic.Core.Data.EntityFramework.MongoDb.Repository;
+using eQuantic.Core.Data.EntityFramework.Repository.Read;
 using eQuantic.Core.Data.Repository;
 using Microsoft.EntityFrameworkCore;
 using MongoDB.Bson;
@@ -186,6 +187,77 @@ public sealed class MongoBulkTests
         Assert.That(Ids(), Is.EqualTo(new[] { 2, 3, 4, 5 }), "another tenant's and the hidden one stay");
         Assert.That(await Set<Run>(context).DeleteManyAsync(x => true), Is.EqualTo(2));
         Assert.That(Ids(), Is.EqualTo(new[] { 4, 5 }));
+    }
+
+    // Either may be null, and a part that is null is no part of the filter.
+    private static System.Linq.Expressions.Expression<Func<Run, bool>> Given(int? state, List<int>? ids) =>
+        x => (state == null || x.State == state) && (ids == null || ids.Contains(x.Id));
+
+    // With no list, no document at all.
+    private static System.Linq.Expressions.Expression<Func<Run, bool>> Among(List<int>? ids) =>
+        x => ids != null && ids.Contains(x.Id);
+
+    [Test]
+    public async Task A_bulk_write_takes_only_the_parts_of_a_filter_that_were_given()
+    {
+        await using var context = NewContext();
+        var runs = Set<Run>(context);
+
+        Assert.That(await runs.UpdateManyAsync(Among(null), x => new Run { Attempts = 99 }), Is.Zero);
+        Assert.That(runs.DeleteMany(Among(null)), Is.Zero);
+        Assert.That(await runs.UpdateManyAsync(Given(null, [2]), x => new Run { Attempts = 60 }), Is.EqualTo(1));
+        Assert.That(runs.UpdateMany(Given(1, null), x => new Run { Attempts = 50 }), Is.EqualTo(1));
+        Assert.That((Stored().Attempts, Stored(2).Attempts), Is.EqualTo((50, 60)));
+        Assert.That(await runs.DeleteManyAsync(Given(2, null)), Is.EqualTo(1));
+        Assert.That(await runs.DeleteManyAsync(Given(null, null)), Is.EqualTo(2), "no filter but the global one");
+        Assert.That(Ids(), Is.EqualTo(new[] { 4, 5 }));
+    }
+
+    [Test]
+    public async Task A_read_takes_only_the_parts_of_a_filter_that_were_given()
+    {
+        await using var context = NewContext();
+        var runs = new AsyncQueryableReadRepository<Run, int>(new DefaultUnitOfWork(new NoServices(), context));
+
+        foreach (var (state, ids, expected) in new (int?, List<int>?, int[])[]
+                 {
+                     (null, null, [1, 2, 3]), (2, null, [2]), (null, [1, 3], [1, 3]), (2, [1], []), (null, [], []),
+                 })
+        {
+            Assert.That((await runs.GetFilteredAsync(Given(state, ids))).Select(x => x.Id).Order(), Is.EqualTo(expected),
+                $"state {state?.ToString() ?? "null"}, {ids?.Count.ToString() ?? "null"} ids");
+        }
+
+        Assert.That(await runs.GetFilteredAsync(Among(null)), Is.Empty);
+    }
+
+    private sealed class MaybeTenantContext(DbContextOptions<MaybeTenantContext> options, int? tenant) : DbContext(options)
+    {
+        private readonly int? _tenant = tenant;
+
+        protected override void OnModelCreating(ModelBuilder builder)
+        {
+            var run = builder.Entity<Run>();
+            run.ToCollection("runs");
+            run.Property(x => x.State).HasElementName("st");
+            run.Property(x => x.Kind).HasConversion<string>();
+            run.Property(x => x.Price).HasBsonRepresentation(BsonType.String);
+            run.Ignore(x => x.NotMapped);
+            run.Ignore(x => x.Home);
+            run.OwnsMany(x => x.Lines);
+            run.HasQueryFilter(x => _tenant == null || x.Tenant == _tenant);
+        }
+    }
+
+    [Test]
+    public async Task A_global_filter_may_have_a_part_that_is_not_given()
+    {
+        var options = new DbContextOptionsBuilder<MaybeTenantContext>().UseMongoDB(_mongo.GetConnectionString(), _database).Options;
+        await using var one = new MaybeTenantContext(options, 2);
+        await using var all = new MaybeTenantContext(options, null);
+
+        Assert.That(await Set<Run>(one).UpdateManyAsync(x => x.State == 1, x => new Run { Attempts = 7 }), Is.EqualTo(1));
+        Assert.That(await Set<Run>(all).UpdateManyAsync(x => x.State == 1, x => new Run { Attempts = 8 }), Is.EqualTo(3));
     }
 
     [Test]

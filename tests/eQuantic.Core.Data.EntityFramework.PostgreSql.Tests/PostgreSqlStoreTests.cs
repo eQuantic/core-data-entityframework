@@ -33,6 +33,15 @@ public sealed class PostgreSqlStoreTests : StoreScenarios
     protected override string CreateFunction =>
         "CREATE FUNCTION jobs_after(k int) RETURNS SETOF jobs LANGUAGE sql AS 'SELECT * FROM jobs WHERE id > k'";
 
+    protected override string Collation => "C";
+
+    protected override string OtherCollation => "POSIX";
+
+    protected override string TextType => "text";
+
+    protected override string Recollate(string table, string column, string type, string collation) =>
+        $"ALTER TABLE {table} ALTER COLUMN {column} TYPE {type} COLLATE \"{collation}\"";
+
     protected override void ConfigureTypes(EntityTypeBuilder<Document> document)
     {
         document.Property(x => x.Code).HasColumnType("varchar(20)");

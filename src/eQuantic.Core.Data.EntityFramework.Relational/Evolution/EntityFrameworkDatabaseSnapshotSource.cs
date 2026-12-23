@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using eQuantic.Core.Data.Evolution;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage;
 
@@ -29,8 +30,8 @@ namespace eQuantic.Core.Data.EntityFramework.Relational.Evolution;
 public sealed partial class EntityFrameworkDatabaseSnapshotSource(DbContext context) : IDatabaseSnapshotSource
 {
     /// <summary>
-    ///     How each provider is asked what it holds. Each query returns the same six values in order — schema, whether
-    ///     it is the connection's own, table, column, type, nullability — and spells the type the way its own provider
+    ///     How each provider is asked what it holds. Each query returns the same seven values in order — schema, whether
+    ///     it is the connection's own, table, column, type, nullability, collation — and spells the type the way its own provider
     ///     spells it in DDL, which is also how Entity Framework spells a column's store type. That alignment is the
     ///     whole reason a healthy schema compares silently.
     /// </summary>
@@ -39,10 +40,11 @@ public sealed partial class EntityFrameworkDatabaseSnapshotSource(DbContext cont
         [PostgreSql] =
             """
             SELECT n.nspname, n.nspname = current_schema(), c.relname, a.attname,
-                   format_type(a.atttypid, a.atttypmod), NOT a.attnotnull
+                   format_type(a.atttypid, a.atttypmod), NOT a.attnotnull, l.collname
             FROM pg_attribute a
             JOIN pg_class c ON c.oid = a.attrelid
             JOIN pg_namespace n ON n.oid = c.relnamespace
+            LEFT JOIN pg_collation l ON l.oid = a.attcollation
             WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND c.relkind IN ('r', 'p')
               AND a.attnum > 0 AND NOT a.attisdropped
             """,
@@ -61,7 +63,7 @@ public sealed partial class EntityFrameworkDatabaseSnapshotSource(DbContext cont
                        WHEN ty.name IN ('datetime2', 'datetimeoffset', 'time') AND c.scale <> 7
                            THEN '(' + CAST(c.scale AS varchar(11)) + ')'
                        ELSE '' END,
-                   c.is_nullable
+                   c.is_nullable, c.collation_name
             FROM sys.columns c
             JOIN sys.tables t ON t.object_id = c.object_id
             JOIN sys.types ty ON ty.user_type_id = c.user_type_id
@@ -76,7 +78,8 @@ public sealed partial class EntityFrameworkDatabaseSnapshotSource(DbContext cont
 
     private const string MySqlCatalogue =
         """
-        SELECT table_schema, TRUE, table_name, column_name, column_type, is_nullable = 'YES'
+        SELECT table_schema, TRUE, table_name, column_name, column_type, is_nullable = 'YES',
+               collation_name
         FROM information_schema.columns
         WHERE table_schema = database()
         """;
@@ -104,12 +107,21 @@ public sealed partial class EntityFrameworkDatabaseSnapshotSource(DbContext cont
     public string Provider => context.Database.ProviderName ?? "unknown";
 
     /// <inheritdoc />
-    public DatabaseSnapshot Expect() =>
-        new(Provider, Mapped()
+    public DatabaseSnapshot Expect()
+    {
+        // Entity Framework leaves collations out of the model it runs queries on, and answers a question about one with
+        // an exception.
+        var model = context.GetService<IDesignTimeModel>().Model;
+
+        return new DatabaseSnapshot(Provider, Mapped()
             .Select(table => new DatabaseCollection(table.Name, table.EntityType, table.Columns
-                .Select(column => new DatabaseField(column.Name, Normalize(column.StoreType), column.IsNullable))
+                .Select(column => new DatabaseField(column.Name, Normalize(column.StoreType), column.IsNullable)
+                {
+                    Collation = NormalizeCollation(DeclaredCollation(model, column)),
+                })
                 .ToList()))
             .ToList());
+    }
 
     /// <inheritdoc />
     public async Task<DatabaseSnapshot> ObserveAsync(CancellationToken cancellationToken = default)
@@ -121,14 +133,44 @@ public sealed partial class EntityFrameworkDatabaseSnapshotSource(DbContext cont
                 "against — which is not the same as there being no drift. PostgreSQL, MySQL and SQL Server do.");
         }
 
-        var columns = await ReadAsync(sql, cancellationToken).ConfigureAwait(false);
+        var (columns, isMariaDb) = await ReadAsync(sql, cancellationToken).ConfigureAwait(false);
 
         // Only the tables the model maps: a database is usually shared, and reporting every table an application
         // does not know about would bury the findings that matter.
         return new DatabaseSnapshot(Provider, Mapped()
             .Where(table => columns.ContainsKey(table.Name))
-            .Select(table => new DatabaseCollection(table.Name, table.EntityType, columns[table.Name]))
+            .Select(table => new DatabaseCollection(table.Name, table.EntityType, columns[table.Name]
+                .Select(field => isMariaDb && IsJson(field, table.Columns) ? field with { StoredType = "json" } : field)
+                .ToList()))
             .ToList());
+    }
+
+    /// <summary>
+    ///     Whether the model's <c>json</c> column is the one MariaDB made for it: there the type is another name for
+    ///     <c>longtext</c> compared by its bytes, and that is how it gives it back. To MySQL they are two types.
+    /// </summary>
+    private bool IsJson(DatabaseField field, IEnumerable<IColumn> columns) =>
+        field is { StoredType: "longtext", Collation: "utf8mb4_bin" }
+        && columns.Any(column => column.Name == field.Name && Normalize(column.StoreType) == "json");
+
+    /// <summary>
+    ///     The collation the model declares for a column, or <c>null</c> when it leaves it to the database. The MySQL
+    ///     providers also write on a column the one of its table or of the model, and one of their own on a
+    ///     <see cref="Guid" />, which nobody declared.
+    /// </summary>
+    private static string DeclaredCollation(IModel model, IColumn column)
+    {
+        var table = model.GetRelationalModel().FindTable(column.Table.Name, column.Table.Schema);
+        if (table?.FindColumn(column.Name) is not { } declared)
+        {
+            return null;
+        }
+
+        return declared.Collation
+               ?? (declared[RelationalAnnotationNames.Collation] is string inherited
+                   && (inherited == table[RelationalAnnotationNames.Collation] as string || inherited == model.GetCollation())
+                   ? inherited
+                   : null);
     }
 
     /// <summary>
@@ -174,6 +216,19 @@ public sealed partial class EntityFrameworkDatabaseSnapshotSource(DbContext cont
         }
     }
 
+    /// <summary>One name for a collation, where the provider takes several, and none where the name is the database's own.</summary>
+    private string NormalizeCollation(string collation) => (Provider, collation) switch
+    {
+        (_, null) => null,
+        (SqlServer, _) => collation.Equals("DATABASE_DEFAULT", StringComparison.OrdinalIgnoreCase) ? null : collation,
+        (PostgreSql, _) => collation,
+
+        // utf8 is the old name of utf8mb3, and MariaDB puts the character set before the name of one that goes with any.
+        _ => CharacterSet().Replace(collation.StartsWith("utf8_", StringComparison.OrdinalIgnoreCase)
+            ? $"utf8mb3_{collation["utf8_".Length..]}"
+            : collation, string.Empty),
+    };
+
     /// <summary>
     ///     <c>timestamp(3)</c> puts its precision inside the full name, and an array keeps its brackets at the end:
     ///     <c>timestamp(3) without time zone[]</c>.
@@ -194,17 +249,25 @@ public sealed partial class EntityFrameworkDatabaseSnapshotSource(DbContext cont
     [GeneratedRegex(@"^(tinyint|smallint|mediumint|int|bigint)\(\d+\)", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex IntegerWidth();
 
-    private async Task<Dictionary<string, List<DatabaseField>>> ReadAsync(string sql,
+    [GeneratedRegex("^[a-z0-9]+_(?=uca1400_)", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex CharacterSet();
+
+    private async Task<(Dictionary<string, List<DatabaseField>> Columns, bool IsMariaDb)> ReadAsync(string sql,
         CancellationToken cancellationToken)
     {
         var byTable = new Dictionary<string, List<DatabaseField>>(StringComparer.Ordinal);
+        bool isMariaDb;
 
         // Through Entity Framework, which closes the connection only if this call opened it, and in whichever
         // transaction the context is in: SQL Server refuses a command that leaves it out.
         await context.Database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await using var command = context.Database.GetDbConnection().CreateCommand();
+            var connection = context.Database.GetDbConnection();
+            isMariaDb = Provider is PomeloMySql or MicrotingMySql
+                        && connection.ServerVersion.Contains("MariaDB", StringComparison.OrdinalIgnoreCase);
+
+            await using var command = connection.CreateCommand();
             command.Transaction = context.Database.CurrentTransaction?.GetDbTransaction();
             command.CommandText = sql;
 
@@ -212,7 +275,10 @@ public sealed partial class EntityFrameworkDatabaseSnapshotSource(DbContext cont
             while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
             {
                 var (schema, table) = (reader.GetString(0), reader.GetString(2));
-                var field = new DatabaseField(reader.GetString(3), Normalize(reader.GetString(4)), reader.GetBoolean(5));
+                var field = new DatabaseField(reader.GetString(3), Normalize(reader.GetString(4)), reader.GetBoolean(5))
+                {
+                    Collation = NormalizeCollation(reader.IsDBNull(6) ? null : reader.GetString(6)),
+                };
 
                 // The connection's own schema answers with its name and without: a model may write it out or not.
                 Add(Qualified(schema, table), field);
@@ -227,7 +293,7 @@ public sealed partial class EntityFrameworkDatabaseSnapshotSource(DbContext cont
             await context.Database.CloseConnectionAsync().ConfigureAwait(false);
         }
 
-        return byTable;
+        return (byTable, isMariaDb);
 
         void Add(string table, DatabaseField field)
         {
