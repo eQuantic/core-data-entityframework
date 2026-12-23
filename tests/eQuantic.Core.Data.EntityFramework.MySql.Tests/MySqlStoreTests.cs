@@ -109,6 +109,24 @@ public abstract class MySqlFamilyScenarios : StoreScenarios
         Assert.That(finding.Expected, Is.EqualTo("varchar(20) collate utf8mb4_bin"));
     }
 
+    // The provider leaves it out when it creates the column, and the model still has it.
+    [Test]
+    public async Task A_json_column_takes_no_collation_from_the_model([Values("model", "table", "column")] string declaredOn)
+    {
+        await using var context = await NewTicketsAsync(builder =>
+        {
+            var ticket = builder.Entity<Ticket>();
+            _ = declaredOn switch
+            {
+                "model" => (object)builder.UseCollation(OtherCollation),
+                "table" => ticket.UseCollation(OtherCollation),
+                _ => ticket.Property(x => x.Data).UseCollation(OtherCollation),
+            };
+        });
+
+        Assert.That(await DriftAsync(context), Is.Empty);
+    }
+
     [Test]
     public async Task The_collation_the_provider_gives_a_guid_was_not_declared()
     {

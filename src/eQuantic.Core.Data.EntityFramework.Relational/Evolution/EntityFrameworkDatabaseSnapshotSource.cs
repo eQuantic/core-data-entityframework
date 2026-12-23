@@ -158,8 +158,14 @@ public sealed partial class EntityFrameworkDatabaseSnapshotSource(DbContext cont
     ///     providers also write on a column the one of its table or of the model, and one of their own on a
     ///     <see cref="Guid" />, which nobody declared.
     /// </summary>
-    private static string DeclaredCollation(IModel model, IColumn column)
+    private string DeclaredCollation(IModel model, IColumn column)
     {
+        // The database chooses how json is compared, so whatever the model says of it never reaches the column.
+        if (Normalize(column.StoreType) == "json")
+        {
+            return null;
+        }
+
         var table = model.GetRelationalModel().FindTable(column.Table.Name, column.Table.Schema);
         if (table?.FindColumn(column.Name) is not { } declared)
         {
