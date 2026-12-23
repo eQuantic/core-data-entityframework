@@ -301,6 +301,14 @@ the model does not map belongs to somebody else — databases get shared — and
 not read at all. The command-line tool [`eqdata drift`](https://github.com/eQuantic/core-data/blob/master/docs/guides/migrations/tooling.md)
 runs the same check and exits non-zero on the first kind, which makes it a deployment gate.
 
+How a column compares its text is part of the check: `UseCollation` on a property (on MySQL and MariaDB, on
+its table or on the model too, which is where their provider takes a column's collation from) and another
+one in the database is a type that differs, since it decides which rows a filter finds and which a unique
+index refuses. A column whose collation the model leaves to the database keeps whatever it has, unreported.
+
+The model is Entity Framework's, so it is Entity Framework that says it: `[Facet(Comparison = …)]` and the
+other modelling attributes of `eQuantic.Core.Data` are read by its own providers, and change nothing here.
+
 Reading the catalogue is provider-specific: PostgreSQL, MySQL, MariaDB and SQL Server are covered. Any other
 provider says it cannot answer rather than answering wrongly.
 

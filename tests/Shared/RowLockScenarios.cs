@@ -430,6 +430,24 @@ public abstract class RowLockScenarios
     }
 
     [Test]
+    public async Task A_claim_takes_only_the_parts_of_a_filter_that_were_given()
+    {
+        var batch = await QueueAsync();
+        await using var holder = await NewWorkerInTransactionAsync(batch);
+        await using var claimer = await NewWorkerInTransactionAsync(batch);
+
+        Assert.That(await holder.Jobs.GetAllAsync(Matching(null, none: true)), Is.Empty);
+        Assert.That(Numbers(await holder.Jobs.GetAllAsync(Matching(3))), Is.EqualTo(new[] { 3 }));
+        Assert.That(Numbers(await AtOnceAsync(claimer.Jobs.GetAllAsync(Matching(null)))),
+            Is.EqualTo(new[] { 1, 2, 4, 5, 6, 7, 8, 9, 10 }), "every row but the one the first holds");
+    }
+
+    private static QueryOptions<Job> Matching(int? number, bool none = false) => new QueryOptions<Job>()
+        .Where(x => (number == null || x.Number == number) && !none)
+        .OrderBy(x => x.Number)
+        .ForUpdate(skipLocked: true);
+
+    [Test]
     public async Task A_literal_that_looks_like_sql_is_left_as_it_is()
     {
         const string payload = "it's {0} \"@__number_0\" `@number` \\ -- }";

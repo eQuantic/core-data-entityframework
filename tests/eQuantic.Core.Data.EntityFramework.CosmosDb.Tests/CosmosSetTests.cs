@@ -61,6 +61,21 @@ public class CosmosSetTests
         Assert.That(context.Docs.Count(), Is.EqualTo(1));
     }
 
+    [TestCase(null, 2)]
+    [TestCase("Paid", 1)]
+    public void DeleteMany_TakesOnlyThePartsOfTheFilterThatWereGiven(string? status, int expected)
+    {
+        using var context = NewContext(
+            new TestDoc { Id = 1, Status = "New" },
+            new TestDoc { Id = 2, Status = "Paid" });
+        List<int>? ids = null;
+        var set = new Set<TestDoc>(context);
+
+        Assert.That(set.DeleteMany(d => ids != null && ids.Contains(d.Id)), Is.Zero);
+        Assert.That(set.DeleteMany(d => (status == null || d.Status == status) && (ids == null || ids.Contains(d.Id))),
+            Is.EqualTo(expected));
+    }
+
     [Test]
     public void DeleteMany_NoMatch_ReturnsZero()
     {

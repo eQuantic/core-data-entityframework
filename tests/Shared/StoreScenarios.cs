@@ -5,6 +5,7 @@ using eQuantic.Core.Data.EntityFramework.Repository.Read;
 using eQuantic.Core.Data.EntityFramework.Repository.Write;
 using eQuantic.Core.Data.Evolution;
 using eQuantic.Core.Data.Repository;
+using eQuantic.Core.Data.Repository.Options;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -160,6 +161,7 @@ public abstract class StoreScenarios
         {
             var document = builder.Entity<Document>();
             document.ToTable("documents", scenarios.Schema);
+            document.Property(x => x.Code).UseCollation(scenarios.Collation);
             document.Property(x => x.Title).HasMaxLength(50);
             document.Property(x => x.Total).HasPrecision(12, 4);
             document.Property(x => x.At).HasPrecision(3);
@@ -199,6 +201,15 @@ public abstract class StoreScenarios
 
     /// <summary>The columns whose type the engine reports under another name than the one the model may give.</summary>
     protected abstract void ConfigureTypes(Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<Document> document);
+
+    /// <summary>The collation the model gives the code of a document, which is not the one its database has by default.</summary>
+    protected abstract string Collation { get; }
+
+    /// <summary>One neither the model nor the database has.</summary>
+    protected abstract string OtherCollation { get; }
+
+    /// <summary>What gives a column that exists another collation.</summary>
+    protected abstract string Recollate(string table, string column, string type, string collation);
 
     /// <summary>A procedure <c>bump</c> that adds one to the attempts of the job it is given.</summary>
     protected abstract string CreateProcedure { get; }
@@ -702,7 +713,7 @@ public abstract class StoreScenarios
         return context;
     }
 
-    private static async Task<IReadOnlyList<DriftFinding>> DriftAsync(DbContext context)
+    protected static async Task<IReadOnlyList<DriftFinding>> DriftAsync(DbContext context)
     {
         var source = new EntityFrameworkDatabaseSnapshotSource(context);
         return DriftComparer.Compare(source.Expect(), await source.ObserveAsync()).Findings.ToList();
@@ -731,5 +742,92 @@ public abstract class StoreScenarios
 
         Assert.That(finding.Kind, Is.EqualTo(DriftKind.MissingField));
         Assert.That(finding.Field, Is.EqualTo("From_City"));
+    }
+
+    [Test]
+    public async Task A_column_that_compares_another_way_than_the_model_says_is_drift()
+    {
+        await using var context = await NewArchiveAsync();
+
+        await RecollateAsync(context, "Code", "varchar(20)", OtherCollation);
+
+        var finding = (await DriftAsync(context)).Single();
+        Assert.That(finding.Kind, Is.EqualTo(DriftKind.TypeDiffers));
+        Assert.That(finding.Field, Is.EqualTo("Code"));
+        Assert.That(finding.Expected, Does.EndWith($" collate {Collation}"));
+        Assert.That(finding.Found, Does.EndWith($" collate {OtherCollation}"));
+    }
+
+    [Test]
+    public async Task A_column_whose_collation_the_model_leaves_to_the_database_is_not_drift()
+    {
+        await using var context = await NewArchiveAsync();
+
+        await RecollateAsync(context, "Party", TextType, OtherCollation);
+
+        Assert.That(await DriftAsync(context), Is.Empty);
+    }
+
+    /// <summary>What Entity Framework gives a text with no length.</summary>
+    protected abstract string TextType { get; }
+
+    private Task RecollateAsync(DbContext context, string column, string type, string collation)
+    {
+        var table = context.Model.FindEntityType(typeof(Document))!;
+        var sql = context.GetService<Microsoft.EntityFrameworkCore.Storage.ISqlGenerationHelper>();
+        return context.Database.ExecuteSqlRawAsync(Recollate(
+            sql.DelimitIdentifier(table.GetTableName()!, table.GetSchema()), sql.DelimitIdentifier(column), type, collation));
+    }
+
+    // ---------------------------------------------------------------- filters whose parts are optional
+
+    // Either may be null, and a part that is null is no part of the filter.
+    private static System.Linq.Expressions.Expression<Func<Job, bool>> Given(string? name, List<int>? ids) =>
+        x => (name == null || x.Name == name) && (ids == null || ids.Contains(x.Id));
+
+    // With no list, no row at all.
+    private static System.Linq.Expressions.Expression<Func<Job, bool>> Among(List<int>? ids) =>
+        x => ids != null && ids.Contains(x.Id);
+
+    [Test]
+    public async Task A_read_takes_only_the_parts_of_a_filter_that_were_given()
+    {
+        var (context, unitOfWork) = NewStore();
+        await using var _ = context;
+        context.Add(new Job { Id = 2, Attempts = 6, Name = "second" });
+        await unitOfWork.CommitAsync();
+        var jobs = new AsyncQueryableReadRepository<Job, int>(unitOfWork);
+
+        foreach (var (name, ids, expected) in new (string?, List<int>?, int[])[]
+                 {
+                     (null, null, [1, 2]), ("second", null, [2]), (null, [1], [1]), ("second", [1], []), (null, [], []),
+                 })
+        {
+            Assert.That((await jobs.GetFilteredAsync(Given(name, ids))).Select(x => x.Id).Order(), Is.EqualTo(expected),
+                $"name {name ?? "null"}, {ids?.Count.ToString() ?? "null"} ids");
+            Assert.That(new QueryableReadRepository<Job, int>(unitOfWork).Count(new QueryOptions<Job>().Where(Given(name, ids))),
+                Is.EqualTo(expected.Length));
+        }
+
+        Assert.That(await jobs.GetFilteredAsync(Among(null)), Is.Empty);
+        Assert.That(await jobs.GetFilteredAsync(Among([2])), Has.Exactly(1).Items);
+    }
+
+    [Test]
+    public async Task A_bulk_write_takes_only_the_parts_of_a_filter_that_were_given()
+    {
+        var (context, unitOfWork) = NewStore();
+        await using var _ = context;
+        context.Add(new Job { Id = 2, Attempts = 6, Name = "second" });
+        await unitOfWork.CommitAsync();
+        var jobs = unitOfWork.CreateSet<Job>();
+
+        Assert.That(await jobs.UpdateManyAsync(Among(null), x => new Job { Attempts = 99 }), Is.Zero);
+        Assert.That(jobs.DeleteMany(Among(null)), Is.Zero);
+        Assert.That(await jobs.UpdateManyAsync(Given(null, [2]), x => new Job { Attempts = 60 }), Is.EqualTo(1));
+        Assert.That(jobs.UpdateMany(Given("first", null), x => new Job { Attempts = 50 }), Is.EqualTo(1));
+        Assert.That((Stored()!.Attempts, Stored(2)!.Attempts), Is.EqualTo((50, 60)));
+        Assert.That(await jobs.DeleteManyAsync(Given("second", null)), Is.EqualTo(1));
+        Assert.That(await jobs.DeleteManyAsync(Given(null, null)), Is.EqualTo(1), "no filter at all");
     }
 }
