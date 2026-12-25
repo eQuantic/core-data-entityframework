@@ -40,6 +40,9 @@ public abstract class StoreScenarios
 
         public int JobId { get; set; }
 
+        /// <summary>Out of every read, by the model's global filter.</summary>
+        public bool Hidden { get; set; }
+
         public List<Log> Logs { get; set; } = [];
     }
 
@@ -102,6 +105,7 @@ public abstract class StoreScenarios
             var step = builder.Entity<Step>();
             step.Property(x => x.Id).ValueGeneratedNever();
             step.HasMany(x => x.Logs).WithOne().HasForeignKey(x => x.StepId);
+            step.HasQueryFilter(x => !x.Hidden);
             builder.Entity<Log>().Property(x => x.Id).ValueGeneratedNever();
 
             builder.Entity<Seat>().HasKey(x => new { x.Row, x.Number });
@@ -777,6 +781,37 @@ public abstract class StoreScenarios
         var sql = context.GetService<Microsoft.EntityFrameworkCore.Storage.ISqlGenerationHelper>();
         return context.Database.ExecuteSqlRawAsync(Recollate(
             sql.DelimitIdentifier(table.GetTableName()!, table.GetSchema()), sql.DelimitIdentifier(column), type, collation));
+    }
+
+    // ---------------------------------------------------------------- what a global filter hides from an include
+
+    /// <summary>
+    ///     An include loads the related rows a read of their entity would return, as on every other engine of
+    ///     eQuantic.Core.Data: the filter goes before a shape's limit, and the read's opt-out reaches its includes.
+    /// </summary>
+    [Test]
+    public async Task An_include_leaves_out_what_the_global_filter_hides()
+    {
+        var (context, unitOfWork) = NewStore();
+        await using var _ = context;
+        context.AddRange(new Step { Id = 1, JobId = 1 }, new Step { Id = 2, JobId = 1 }, new Step { Id = 3, JobId = 1, Hidden = true });
+        context.Add(new Job { Id = 2, Steps = [new Step { Id = 4, Hidden = true }] });
+        await unitOfWork.CommitAsync();
+        var jobs = new AsyncQueryableReadRepository<Job, int>(unitOfWork);
+
+        async Task<int[][]> StepsAsync(QueryOptions<Job> options)
+        {
+            context.ChangeTracker.Clear();
+            return (await jobs.GetAllAsync(options.OrderBy(x => x.Id))).Select(x => x.Steps.Select(step => step.Id).Order().ToArray()).ToArray();
+        }
+
+        QueryOptions<Job> Newest() => new QueryOptions<Job>().Include(x => x.Steps, steps => steps.OrderByDescending(x => x.Id).Take(1));
+
+        Assert.That(await StepsAsync(new QueryOptions<Job>().Include(x => x.Steps)), Is.EqualTo(new int[][] { [1, 2], [] }));
+        Assert.That(await StepsAsync(Newest()), Is.EqualTo(new int[][] { [2], [] }), "a hidden row takes no place in the limit");
+        Assert.That(await StepsAsync(new QueryOptions<Job>().Include(x => x.Steps).IgnoringQueryFilters()),
+            Is.EqualTo(new int[][] { [1, 2, 3], [4] }));
+        Assert.That(await StepsAsync(Newest().IgnoringQueryFilters()), Is.EqualTo(new int[][] { [3], [4] }));
     }
 
     // ---------------------------------------------------------------- filters whose parts are optional
