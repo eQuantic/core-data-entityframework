@@ -814,6 +814,41 @@ public abstract class StoreScenarios
         Assert.That(await StepsAsync(Newest().IgnoringQueryFilters()), Is.EqualTo(new int[][] { [3], [4] }));
     }
 
+    // ---------------------------------------------------------------- what a negated filter answers over a null
+
+    /// <summary>
+    ///     A test over a null is false, so its negation is true and the row stays, as C# answers and as every other
+    ///     engine of eQuantic.Core.Data does. SQL alone would drop it from a read and skip it in a bulk write.
+    /// </summary>
+    [Test]
+    public async Task A_negated_filter_keeps_the_rows_whose_member_is_null()
+    {
+        var (context, unitOfWork) = NewStore();
+        await using var _ = context;
+        context.AddRange(new Job { Id = 2, Name = null }, new Job { Id = 3, Name = "third" });
+        await unitOfWork.CommitAsync();
+        var reads = new AsyncQueryableReadRepository<Job, int>(unitOfWork);
+        var jobs = unitOfWork.CreateSet<Job>();
+
+        foreach (var (filter, expected) in new (System.Linq.Expressions.Expression<Func<Job, bool>>, int[])[]
+                 {
+                     (x => x.Name != "first", [2, 3]), (x => !(x.Name == "first"), [2, 3]),
+                     (x => !x.Name!.StartsWith("fi"), [2, 3]), (x => !x.Name!.Contains("ir"), [2]),
+#if NET9_0_OR_GREATER
+                     // Entity Framework 8 writes NOT (length > 4), which is not true for a null, and drops the row.
+                     (x => !(x.Name!.Length > 4), [2]),
+#endif
+                 })
+        {
+            Assert.That((await reads.GetFilteredAsync(filter)).Select(x => x.Id).Order(), Is.EqualTo(expected), $"{filter}");
+            Assert.That(await reads.CountAsync(new QueryOptions<Job>().Where(filter)), Is.EqualTo(expected.Length), $"{filter}");
+            Assert.That(await jobs.UpdateManyAsync(filter, x => new Job { Attempts = 7 }), Is.EqualTo(expected.Length), $"{filter}");
+        }
+
+        Assert.That(await jobs.DeleteManyAsync(x => !x.Name!.StartsWith("fi")), Is.EqualTo(2));
+        Assert.That((Stored()?.Attempts, Stored(2), Stored(3)), Is.EqualTo(((int?)5, (Job?)null, (Job?)null)));
+    }
+
     // ---------------------------------------------------------------- filters whose parts are optional
 
     // Either may be null, and a part that is null is no part of the filter.
